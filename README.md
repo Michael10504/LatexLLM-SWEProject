@@ -1,3 +1,39 @@
+# Required downloads before running
+
+Download the following large files from the [shared Google Drive folder](https://drive.google.com/drive/folders/1gXWvok6Q9kjq92JbIqsOSTH7Bi7NIlLC?usp=drive_link).
+All destination paths are relative to the project root (`LatexLLM-SWEProject/`).
+
+| Download | Download folder | Where to put it |
+|---|---|---|
+| Local AI model: `Qwen3-4B-Q4_K_M.gguf` (about 2.5 GB) | [Download model](https://drive.google.com/drive/folders/1gXWvok6Q9kjq92JbIqsOSTH7Bi7NIlLC?usp=drive_link) | `services/local-ai/Qwen3-4B-Q4_K_M.gguf` |
+| Electron 35.7.5 Windows x64 runtime archive | [Download Electron runtime](https://drive.google.com/drive/folders/1gXWvok6Q9kjq92JbIqsOSTH7Bi7NIlLC?usp=drive_link) | Extract the complete archive into `node_modules/electron/dist/`, so the executable is at `node_modules/electron/dist/electron.exe` |
+
+For Electron, keep **all extracted runtime files**, including its DLLs, resources
+and locale folders. Copying only `electron.exe` is insufficient. Extract the
+archive contents directly into `dist/`, without an extra archive-named folder.
+This runtime download is for Windows x64; other platforms need their matching
+Electron runtime.
+
+After placing the files, the relevant folders should look like this:
+
+```text
+LatexLLM-SWEProject/
+├── services/
+│   └── local-ai/
+│       └── Qwen3-4B-Q4_K_M.gguf
+└── node_modules/
+    └── electron/
+        └── dist/
+            ├── electron.exe
+            └── ... other extracted Electron runtime files
+```
+
+Continue with the dependency installation and setup instructions below; these
+downloads do not replace installing Python/npm dependencies. The model is needed
+for real local AI; explicit stub mode does not require it. The Electron runtime
+is required for the desktop application. Git's `.git/objects/` files are not
+runtime downloads, and the cached Electron ZIP is not required once extracted.
+
 # LaTeXLLM integrated application
 
 One Electron editor connects the local Python AI engine, WS-5 AI panel, cloud
