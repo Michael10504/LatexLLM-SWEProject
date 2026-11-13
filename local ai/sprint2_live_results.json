@@ -1,0 +1,128 @@
+{
+  "model": "Qwen3-4B-Q4_K_M.gguf",
+  "runs": [
+    {
+      "case": "cold",
+      "task": "grammar",
+      "input": "The results is preliminary.",
+      "output": "The results are preliminary.",
+      "first_text_seconds": 8.663,
+      "total_seconds": 9.333,
+      "gpu_layers": 14
+    },
+    {
+      "case": "warm-1",
+      "task": "grammar",
+      "input": "The results is preliminary.",
+      "output": "The results are preliminary.",
+      "first_text_seconds": 0.211,
+      "total_seconds": 0.895,
+      "gpu_layers": 14
+    },
+    {
+      "case": "warm-2",
+      "task": "grammar",
+      "input": "The results is preliminary.",
+      "output": "The results are preliminary.",
+      "first_text_seconds": 0.279,
+      "total_seconds": 1.666,
+      "gpu_layers": 14
+    },
+    {
+      "case": "warm-3",
+      "task": "grammar",
+      "input": "The results is preliminary.",
+      "output": "The results are preliminary.",
+      "first_text_seconds": 0.296,
+      "total_seconds": 1.357,
+      "gpu_layers": 14
+    },
+    {
+      "case": "rewrite-150",
+      "task": "clarity",
+      "input": "The team examined the samples to compare both methods under the same conditions. The team examined the samples to compare both methods under the same conditions. The team examined the samples to compare both methods under the same conditions. The team examined the samples to compare both methods under the same conditions. The team examined the samples to compare both methods under the same conditions. The team examined the samples to compare both methods under the same conditions. The team examined the samples to compare both methods under the same conditions. The team examined the samples to compare both methods under the same conditions. The team examined the samples to compare both methods under the same conditions. The team examined the samples to compare both methods under the same conditions. The team examined the samples to compare both methods under the same conditions. The team examined the samples to compare",
+      "output": "The team examined the samples to compare both methods under the same conditions.",
+      "first_text_seconds": 5.854,
+      "total_seconds": 8.465,
+      "gpu_layers": 14
+    },
+    {
+      "case": "notes",
+      "task": "notes",
+      "input": "A pilot tested 12 samples. Results were preliminary.",
+      "output": "{\n  \"groups\": [\n    {\n      \"heading\": \"Pilot study\",\n      \"notes\": [\n        \"A pilot tested 12 samples.\",\n        \"Results were preliminary.\"\n      ]\n    }\n  ]\n}",
+      "first_text_seconds": 6.229,
+      "total_seconds": 13.995,
+      "gpu_layers": 14
+    },
+    {
+      "case": "outline",
+      "task": "outline",
+      "input": "The survey included 12 people. The small sample limits generalization.",
+      "output": "{\n  \"sections\": [\n    {\n      \"heading\": \"Study Characteristics and Limitations\",\n      \"subsections\": [\n        \"Describe the sample size of 12 participants\",\n        \"Discuss the limitation of small sample size in limiting generalization\"\n      ]\n    }\n  ]\n}",
+      "first_text_seconds": 4.536,
+      "total_seconds": 16.355,
+      "gpu_layers": 14
+    },
+    {
+      "case": "clarity",
+      "task": "clarity",
+      "input": "The samples were evaluated in order to compare the two methods.",
+      "output": "The samples were evaluated to compare the two methods.",
+      "first_text_seconds": 1.587,
+      "total_seconds": 2.977,
+      "gpu_layers": 14
+    },
+    {
+      "case": "tone",
+      "task": "tone",
+      "input": "We tested the method on 12 samples.",
+      "output": "The method was tested on 12 samples.",
+      "first_text_seconds": 5.229,
+      "total_seconds": 7.829,
+      "gpu_layers": 14
+    },
+    {
+      "case": "table",
+      "task": "table",
+      "input": "The columns are Method and Score. Alpha scored 12 and Beta scored 15.",
+      "output": "\\begin{tabular}{ll}\nMethod & Score \\\\\n\\hline\nAlpha & 12 \\\\\nBeta & 15 \\\\\n\\end{tabular}",
+      "first_text_seconds": 7.713,
+      "total_seconds": 7.713,
+      "gpu_layers": 14
+    },
+    {
+      "case": "caption",
+      "task": "caption",
+      "input": "A line plot of temperature over time. Temperature rose from 20 to 25 degrees.",
+      "output": "\\caption{Temperature change over time showing an increase from 20 to 25 degrees.}",
+      "first_text_seconds": 3.746,
+      "total_seconds": 3.746,
+      "gpu_layers": 14
+    }
+  ],
+  "compiles": {
+    "table": 0,
+    "caption": 0,
+    "repair": {
+      "original_failed": true,
+      "proposal_exit": 0,
+      "first_error": [
+        "Undefined control sequence.",
+        3
+      ],
+      "proposal": "\\documentclass{article}\n\\begin{document}\n\\textbf{Example}\n\\end{document}\n"
+    }
+  },
+  "plan": {
+    "gpu_layers": 14,
+    "total_layers": 37,
+    "estimated_mib": 1373,
+    "available_budget_mib": 1430,
+    "reason": "Largest estimated fit within free VRAM and 1.5 GB cap",
+    "uuid": "GPU-7c5617fc-5cbe-834f-d621-dd28c4be4b5d",
+    "baseline_used_mib": 0,
+    "total_vram_mib": 4096,
+    "free_vram_mib": 3935
+  }
+}
