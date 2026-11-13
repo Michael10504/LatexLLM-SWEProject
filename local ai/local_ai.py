@@ -96,18 +96,21 @@ class Runner:
                 and memory['used_mib']-self.offload_plan.baseline_used_mib <= CAP_MIB)
 
     def load(self, task):
-        path = ROOT / model_for(task)
-        if not path.is_file():
-            path = ROOT.parent / "services" / "local-ai" / model_for(task)
+        filename = model_for(task)
+        paths = [ROOT / filename, ROOT.parent / 'services' / 'local-ai' / filename]
+        if model_dir := os.environ.get('LOCAL_AI_MODEL_DIR'):
+            paths.insert(0, Path(model_dir).expanduser() / filename)
+        path = next((candidate.resolve() for candidate in paths if candidate.is_file()), None)
+        if path is None:
+            locations = '\n'.join(str(candidate) for candidate in paths)
+            raise FileNotFoundError(f'Missing {filename}. Searched:\n{locations}\n'
+                                    'Place the file beside local_ai.py or set LOCAL_AI_MODEL_DIR.')
         if self.model is not None and self.loaded_key == str(path):
             if self._gpu_memory_ok():
                 self.task = task
                 return
             self.close()
         self.close()
-        if not path.is_file():
-            hint = 'Place the Qwen3-4B GGUF in the local ai folder.'
-            raise FileNotFoundError(f'Model unavailable: {path}. {hint}')
         settings = {}
         settings_path = ROOT / 'gpu_settings.json'
         if not settings_path.is_file():
@@ -116,7 +119,12 @@ class Runner:
             settings = json.loads(settings_path.read_text(encoding='utf-8'))
             if 'vulkan_visible_devices' in settings:
                 os.environ.setdefault('GGML_VK_VISIBLE_DEVICES', str(settings['vulkan_visible_devices']))
-        from llama_cpp import Llama, llama_supports_gpu_offload
+        try:
+            from llama_cpp import Llama, llama_supports_gpu_offload
+        except (ImportError, OSError, RuntimeError) as exc:
+            raise RuntimeError(f'Could not load llama-cpp-python with {sys.executable}. '
+                               f'Install the runtime using that interpreter: '
+                               f'python -m pip install -r "{ROOT / "requirements.txt"}". {exc}') from exc
         print('Loading local model; preparing CPU/GPU execution...', file=sys.stderr, flush=True)
         supported = llama_supports_gpu_offload()
         from runtime.vram_policy import choose_offload
@@ -264,6 +272,7 @@ def main():
                    help='Default: auto-fit free VRAM under 1.5 GB. 0: CPU; -1: full if it fits; N: maximum GPU layers.')
     p.add_argument('--compile-log', type=Path, help='Latest compiler log for Task 8')
     p.add_argument('--source', type=Path, help='Source file identified by the first compiler error')
+    p.add_argument('--multiline', action='store_true', help='Accepted for compatibility. Multiline paste is the default.')
     a = p.parse_args()
     offline()
     runner = Runner(a.context, a.max_tokens, a.gpu_layers)
@@ -282,26 +291,31 @@ def main():
             task = MENU[choice]
             if task == 'latex':
                 try:
-                    log = a.compile_log.read_text(encoding='utf-8', errors='replace') if a.compile_log else None
+                    log_path = a.compile_log
+                    if log_path is None:
+                        path = input('Latest compile log path (Enter if you have no log): ').strip().strip('"')
+                        log_path = Path(path) if path else None
+                    log = log_path.read_text(encoding='utf-8', errors='replace') if log_path else None
                     from runtime.latex_tasks import first_error
                     diagnostic = first_error(log)
-                    source = a.source.read_text(encoding='utf-8') if diagnostic and a.source else None
+                    source_path = a.source
+                    if diagnostic and diagnostic[1] and source_path is None:
+                        path = input('Path to the .tex file for the first error: ').strip().strip('"')
+                        source_path = Path(path) if path else None
+                    source = source_path.read_text(encoding='utf-8') if diagnostic and source_path else None
                     print(runner.run(task, '', compile_log=log, source=source))
+                except EOFError:
+                    raise
                 except Exception as exc:
                     print(f'Error: {exc}\nSource unchanged.')
                 continue
-            print('Paste selected text; finish with a line containing only .end')
             if task == 'notes':
                 print('Paste continuous context. Key notes will be extracted and organized by theme.')
-            lines = []
-            while True:
-                line = input()
-                if line == '.end':
-                    break
-                lines.append(line)
+            print('Paste selected text, then enter .end on its own line.')
+            selection = '\n'.join(iter(input, '.end'))
             print('Running locally. [Cancel: Ctrl+C] Streaming preview (uncommitted):', flush=True)
             try:
-                result = runner.run(task, '\n'.join(lines), lambda s: print(s, end='', flush=True))
+                result = runner.run(task, selection, lambda s: print(s, end='', flush=True))
                 print('\n\nValidated result:\n' + result)
             except KeyboardInterrupt:
                 runner.close()
