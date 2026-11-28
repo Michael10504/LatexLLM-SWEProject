@@ -2,6 +2,33 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ProjectFile, StorageStats } from './types';
 
+export function resolveProjectFile(projectDir: string, relativePath: string): string {
+    if (typeof relativePath !== 'string' || !relativePath || path.isAbsolute(relativePath)) throw new Error('Invalid file path.');
+    const root = path.resolve(projectDir);
+    if (fs.existsSync(root) && fs.lstatSync(root).isSymbolicLink()) throw new Error('Symbolic project roots are not allowed.');
+    const target = path.resolve(root, relativePath);
+    const relative = path.relative(root, target);
+    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error('Path outside project.');
+    let current = root;
+    for (const part of relative.split(path.sep)) {
+        current = path.join(current, part);
+        if (fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Symbolic links are not allowed in project files.');
+    }
+    return target;
+}
+
+function isMetadataDirectory(name: string): boolean {
+    return ['.recovery', '.versions'].includes(name.toLowerCase());
+}
+
+export function documentPath(root: string, relativePath: string): string {
+    const target = resolveProjectFile(root, relativePath);
+    if (isMetadataDirectory(path.relative(root, target).split(path.sep)[0])) {
+        throw new Error('Reserved project metadata directory.');
+    }
+    return target;
+}
+
 export class FileStore {
     private baseDir: string;
     private readonly ALLOWED_EXTENSIONS = new Set(['.tex', '.bib', '.sty', '.png', '.jpg', '.pdf']);
@@ -20,21 +47,6 @@ export class FileStore {
             throw new Error('Invalid project identifier.');
         }
         return path.join(this.baseDir, projectId);
-    }
-
-    private resolveFile(projectId: string, relativePath: string): string {
-        if (typeof relativePath !== 'string' || !relativePath || path.isAbsolute(relativePath)) throw new Error('Invalid file path.');
-        const root = path.resolve(this.getProjectPath(projectId));
-        if (fs.existsSync(root) && fs.lstatSync(root).isSymbolicLink()) throw new Error('Symbolic project roots are not allowed.');
-        const target = path.resolve(root, relativePath);
-        const relative = path.relative(root, target);
-        if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error('Path outside project.');
-        let current = root;
-        for (const part of relative.split(path.sep)) {
-            current = path.join(current, part);
-            if (fs.existsSync(current) && fs.lstatSync(current).isSymbolicLink()) throw new Error('Symbolic links are not allowed in project files.');
-        }
-        return target;
     }
 
     public initProjectDirectory(projectId: string): string {
@@ -61,6 +73,7 @@ export class FileStore {
         const traverse = (dir: string) => {
             const entries = fs.readdirSync(dir, { withFileTypes: true });
             for (const entry of entries) {
+                if (dir === projectPath && isMetadataDirectory(entry.name)) continue;
                 const fullPath = path.join(dir, entry.name);
                 if (entry.isDirectory()) {
                     traverse(fullPath);
@@ -94,7 +107,7 @@ export class FileStore {
 
     public saveFile(projectId: string, relativePath: string, content: string | Buffer): void {
         const bytes = typeof content === 'string' ? Buffer.byteLength(content, 'utf-8') : content.length;
-        const filePath = this.resolveFile(projectId, relativePath);
+        const filePath = documentPath(this.getProjectPath(projectId), relativePath);
         const ext = path.extname(relativePath).toLowerCase();
         if (!this.ALLOWED_EXTENSIONS.has(ext)) throw new Error('Unsupported project file type.');
         const previousSize = fs.existsSync(filePath) ? fs.statSync(filePath).size : 0;
@@ -114,7 +127,7 @@ export class FileStore {
     }
 
     public readFile(projectId: string, relativePath: string): string {
-        const filePath = this.resolveFile(projectId, relativePath);
+        const filePath = documentPath(this.getProjectPath(projectId), relativePath);
         if (!fs.existsSync(filePath)) {
             throw new Error(`File not found: ${relativePath}`);
         }

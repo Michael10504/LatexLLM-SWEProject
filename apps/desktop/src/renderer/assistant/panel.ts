@@ -12,8 +12,6 @@ export function mountAssistant(): void {
     const cloudRun = document.getElementById('cloud-run') as HTMLButtonElement;
     const cloudStatus = document.getElementById('cloud-status')!;
     const cloudOutput = document.getElementById('cloud-output') as HTMLTextAreaElement;
-    const toggle = document.getElementById('local-only') as HTMLInputElement;
-    const privacyStatus = document.getElementById('privacy-status')!;
     let localOnly = true;
     let activeId: string | undefined;
     let cloudBusy = false;
@@ -79,20 +77,12 @@ export function mountAssistant(): void {
     window.integration.localAI.info().then(info => {
         document.getElementById('ai-mode')!.textContent = info.stub ? 'DEMO: recorded responses, not model output.' : 'Local model — text stays on this device.';
     }).catch(error => { status.textContent = String(error); });
-    const showPrivacy = (on: boolean) => {
-        localOnly = on; toggle.checked = on;
-        privacyStatus.textContent = on ? 'Local Only: external requests blocked' : 'Online functions available';
-        refresh();
-    };
-    toggle.disabled = true;
-    window.integration.privacy.get().then(value => { showPrivacy(value.localOnly); toggle.disabled = false; })
-        .catch(error => { privacyStatus.textContent = `Privacy settings unavailable: ${String(error)}`; });
-    toggle.addEventListener('change', async () => {
-        toggle.disabled = true;
-        try { showPrivacy((await window.integration.privacy.set(toggle.checked)).localOnly); }
-        catch (error) { toggle.checked = localOnly; privacyStatus.textContent = String(error); }
-        finally { toggle.disabled = false; }
-    });
+    window.addEventListener('privacy:changed', (event: Event) => {
+        const enabled = (event as CustomEvent<{ localOnly: boolean }>).detail?.localOnly;
+        if (typeof enabled !== 'boolean') return;
+        localOnly = enabled;
+        refresh();
+    });
     const settingsStatus = document.getElementById('cloud-settings-status')!;
     const provider = document.getElementById('cloud-provider') as HTMLSelectElement;
     const model = document.getElementById('cloud-model') as HTMLInputElement;

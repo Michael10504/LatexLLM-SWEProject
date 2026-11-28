@@ -1,5 +1,17 @@
-#status-bar { position: relative; z-index: 1001; min-height: 44px; }
+#status-bar { position: relative; z-index: 9500; min-height: 44px; }
 #privacy-controls { display: flex; align-items: center; gap: 12px; }
+#local-only-global-badge {
+    flex-shrink: 0;
+    padding: 4px 12px;
+    border: 1px solid #506578;
+    border-radius: 999px;
+    background: #283848;
+    color: #fff;
+    font: 700 12px var(--font-ui);
+    cursor: pointer;
+}
+#local-only-global-badge[aria-pressed="true"] { background: #f39c12; border-color: #ffc25e; color: #211400; }
+#local-only-global-badge:disabled { cursor: default; }
 #privacy-status { max-width: 220px; font-size: 11px; }
 #ai-panel { overflow: auto; padding: 16px; min-width: 300px; }
 #ai-panel label, #ai-panel textarea, #ai-panel select { display: block; width: 100%; }
