@@ -28,6 +28,8 @@ model User {
   cloudCredential CloudCredential?
   sessions       Session[]
   memberships    ProjectMembership[]
+  sentInvitations     ProjectInvitation[] @relation("InvitationInviter")
+  receivedInvitations ProjectInvitation[] @relation("InvitationInvitee")
 }
 
 // Maps to Session entity in CD-1 (FR-07.5)
@@ -45,9 +47,132 @@ model Project {
   mainFile      String              @default("main.tex")
   sizeBytes     Int                 @default(0)
   hasServerCopy Boolean             @default(true)
+  // Head revision of the server copy (UC-25 to UC-28). Every accepted push or
+  // restore commits exactly one new revision; a push must name the head as its
+  // baseRev, otherwise it is rejected and the client must pull first (FR-10.3).
+  headRev       Int                 @default(0)
   memberships   ProjectMembership[]
+  revisions     ProjectRevision[]
+  changes       ProjectChange[]
+  files         ProjectFile[]
+  versions      ProjectVersion[]
+  versionBlobs  VersionBlob[]
+  invitations   ProjectInvitation[]
 
   @@index([name])
+}
+
+// Server (central) copy of one project file (UC-25 to UC-27). Text files
+// (.tex/.bib/.sty) are stored as UTF-8, binaries (.png/.jpg/.pdf) as base64.
+// There is no real-time co-editing (SRS FR-09.5): files change only through
+// push or restore, each of which commits one ProjectRevision.
+model ProjectFile {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  path      String
+  encoding  String   @default("utf8") // "utf8" | "base64"
+  content   String   @default("")
+  sizeBytes Int      @default(0)
+  rev       Int      @default(0)      // revision that last changed this file
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  @@unique([projectId, path])
+}
+
+// One committed revision of the server copy: a push, a restore, or the import
+// of a project that had no server copy (UC-27 2c). pushId makes a retried push
+// idempotent after a lost connection (FR-10.6).
+model ProjectRevision {
+  id          String   @id @default(uuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  rev         Int
+  authorId    String   // not a foreign key: history keeps the author name
+  kind        String   // PUSH | RESTORE | IMPORT
+  pushId      String?
+  changeCount Int
+  createdAt   DateTime @default(now())
+
+  @@unique([projectId, rev])
+  @@unique([projectId, pushId])
+}
+
+// Ordered file-level change log used by Pull (changes since a revision).
+model ProjectChange {
+  id        String  @id @default(uuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  rev       Int
+  seq       Int     // order inside the revision
+  op        String  // upsert | delete | rename
+  path      String
+  fromPath  String? // rename source
+  fileId    String
+
+  @@unique([projectId, rev, seq])
+  @@index([projectId, rev])
+}
+
+// Content-addressed, per-project snapshot of every file (JSON). Identical
+// project states share one blob (FR-08.2: a version references, not copies).
+model VersionBlob {
+  id        String           @id @default(uuid())
+  projectId String
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  hash      String           // sha256 of the canonical JSON snapshot
+  content   String
+  sizeBytes Int
+  createdAt DateTime         @default(now())
+  versions  ProjectVersion[]
+
+  @@unique([projectId, hash])
+}
+
+// One version snapshot (FR-08.2): timestamp, creating user and optional message.
+// authorId is deliberately not a foreign key so history keeps its author name.
+model ProjectVersion {
+  id           String      @id @default(uuid())
+  projectId    String
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  number       Int         // 1-based ordinal within the project
+  authorId     String
+  createdAt    DateTime    @default(now())
+  message      String?
+  trigger      String      @default("MANUAL") // MANUAL | PRE_RESTORE | RESTORE
+  restoredFrom String?     // version id this snapshot restored, for RESTORE
+  rev          Int         @default(0) // server head revision the snapshot was taken at
+  blobRef      String
+  blob         VersionBlob @relation(fields: [blobRef], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, number])
+  @@index([projectId, createdAt])
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  REVOKED
+}
+
+// Owner-issued invitation of a registered user by username (FR-09.1).
+model ProjectInvitation {
+  id          String           @id @default(uuid())
+  projectId   String
+  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  inviterId   String
+  inviter     User             @relation("InvitationInviter", fields: [inviterId], references: [username], onDelete: Cascade)
+  inviteeId   String
+  invitee     User             @relation("InvitationInvitee", fields: [inviteeId], references: [username], onDelete: Cascade)
+  role        Role
+  status      InvitationStatus @default(PENDING)
+  createdAt   DateTime         @default(now())
+  respondedAt DateTime?
+
+  @@index([projectId, status])
+  @@index([inviteeId, status])
 }
 
 // Maps to ProjectMembership association class in CD-1 (FR-01.5, FR-01.6)

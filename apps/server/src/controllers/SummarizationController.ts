@@ -149,13 +149,24 @@ export class SummarizationController {
 
   public async summarize(req: AuthenticatedRequest, res: Response): Promise<void> {
 
+    // FR-06.3: the upstream provider request is tied to this AbortController.
+    // A client cancel / disconnect (Local Only switched on, window closed, network
+    // lost) aborts it synchronously from the socket 'close' event, well within 1 s.
     const controller = new AbortController();
 
-    const timeoutId = setTimeout(() => controller.abort(), SummarizationController.TIMEOUT_MS);
+    let abortReason: 'timeout' | 'client-disconnected' | undefined;
 
-    const disconnected = () => { if (!res.writableEnded) controller.abort(); };
+    const timeoutId = setTimeout(() => { abortReason = 'timeout'; controller.abort(); }, SummarizationController.TIMEOUT_MS);
+
+    const disconnected = () => {
+      if (res.writableEnded || controller.signal.aborted) return;
+      abortReason = 'client-disconnected';
+      controller.abort();
+      logger.info({ event: 'CLOUD_SUMMARIZE_ABORTED', reason: 'client-disconnected' }, 'Client went away; upstream cloud request aborted');
+    };
 
     res.on('close', disconnected);
+    req.on('aborted', disconnected);
 
 
 
@@ -305,7 +316,7 @@ export class SummarizationController {
 
     } catch (error: any) {
 
-      if (res.destroyed) return;
+      if (res.destroyed || abortReason === 'client-disconnected') return;
 
       const isTimeout = error?.name === 'AbortError' || controller.signal.aborted;
 
@@ -341,6 +352,8 @@ export class SummarizationController {
       clearTimeout(timeoutId);
 
       res.removeListener('close', disconnected);
+
+      req.removeListener('aborted', disconnected);
 
       if (req.file) req.file.buffer = Buffer.alloc(0);
 
