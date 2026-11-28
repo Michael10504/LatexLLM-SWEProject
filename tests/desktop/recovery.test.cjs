@@ -23,7 +23,8 @@ test('shadow autosave survives renderer restart and manual save clears only the 
         await page.clock.install();
         await open();
         const editor = page.locator('.cm-content');
-        await editor.fill('unsaved draft');
+        await editor.press('Control+a');
+        await page.keyboard.insertText('unsaved draft');
         await page.clock.fastForward(60_000);
         const [id] = await fs.readdir(path.join(profile, 'projects_data'));
         const project = path.join(profile, 'projects_data', id);

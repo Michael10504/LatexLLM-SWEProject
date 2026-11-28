@@ -6,6 +6,7 @@ import { ProjectRepository } from './ProjectRepository';
 import { registerWs3 } from './ws3';
 import { registerIntegration } from './integration';
 import { randomUUID } from 'node:crypto';
+import { createVersion, getVersion, listVersions } from './versionService';
 
 let fileStore: FileStore;
 let projectRepo: ProjectRepository;
@@ -95,6 +96,24 @@ app.whenReady().then(() => {
     ipcMain.handle('recovery:clear', (_event, { projectId, relativePath }) => {
         integration.project(projectId, true);
         return clearRecovery(fileStore.getProjectPath(projectId), relativePath);
+    });
+
+    // Offline version provider. An online provider can use the same IPC contract.
+    ipcMain.handle('versions:create', (_event, data) => {
+        integration.project(data.projectId, true);
+        return createVersion(fileStore.getProjectPath(data.projectId), { ...data, authorId: integration.requireUser() });
+    });
+    ipcMain.handle('versions:list', (_event, { projectId, relativePath }) => {
+        integration.project(projectId);
+        return listVersions(fileStore.getProjectPath(projectId), relativePath);
+    });
+    ipcMain.handle('versions:get', (_event, { projectId, versionId }) => {
+        integration.project(projectId);
+        return getVersion(fileStore.getProjectPath(projectId), versionId);
+    });
+    ipcMain.handle('versions:restore', (_event, { projectId, versionId }) => {
+        integration.project(projectId, true);
+        return getVersion(fileStore.getProjectPath(projectId), versionId);
     });
 
     ipcMain.handle('get-storage-stats', (_event, { projectId }) => {

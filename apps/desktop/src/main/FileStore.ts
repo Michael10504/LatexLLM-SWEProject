@@ -17,6 +17,18 @@ export function resolveProjectFile(projectDir: string, relativePath: string): st
     return target;
 }
 
+function isMetadataDirectory(name: string): boolean {
+    return ['.recovery', '.versions'].includes(name.toLowerCase());
+}
+
+export function documentPath(root: string, relativePath: string): string {
+    const target = resolveProjectFile(root, relativePath);
+    if (isMetadataDirectory(path.relative(root, target).split(path.sep)[0])) {
+        throw new Error('Reserved project metadata directory.');
+    }
+    return target;
+}
+
 export class FileStore {
     private baseDir: string;
     private readonly ALLOWED_EXTENSIONS = new Set(['.tex', '.bib', '.sty', '.png', '.jpg', '.pdf']);
@@ -35,15 +47,6 @@ export class FileStore {
             throw new Error('Invalid project identifier.');
         }
         return path.join(this.baseDir, projectId);
-    }
-
-    private resolveFile(projectId: string, relativePath: string): string {
-        const root = this.getProjectPath(projectId);
-        const target = resolveProjectFile(root, relativePath);
-        if (path.relative(root, target).split(path.sep)[0].toLowerCase() === '.recovery') {
-            throw new Error('Reserved recovery directory.');
-        }
-        return target;
     }
 
     public initProjectDirectory(projectId: string): string {
@@ -70,7 +73,7 @@ export class FileStore {
         const traverse = (dir: string) => {
             const entries = fs.readdirSync(dir, { withFileTypes: true });
             for (const entry of entries) {
-                if (dir === projectPath && entry.name.toLowerCase() === '.recovery') continue;
+                if (dir === projectPath && isMetadataDirectory(entry.name)) continue;
                 const fullPath = path.join(dir, entry.name);
                 if (entry.isDirectory()) {
                     traverse(fullPath);
@@ -104,7 +107,7 @@ export class FileStore {
 
     public saveFile(projectId: string, relativePath: string, content: string | Buffer): void {
         const bytes = typeof content === 'string' ? Buffer.byteLength(content, 'utf-8') : content.length;
-        const filePath = this.resolveFile(projectId, relativePath);
+        const filePath = documentPath(this.getProjectPath(projectId), relativePath);
         const ext = path.extname(relativePath).toLowerCase();
         if (!this.ALLOWED_EXTENSIONS.has(ext)) throw new Error('Unsupported project file type.');
         const previousSize = fs.existsSync(filePath) ? fs.statSync(filePath).size : 0;
@@ -124,7 +127,7 @@ export class FileStore {
     }
 
     public readFile(projectId: string, relativePath: string): string {
-        const filePath = this.resolveFile(projectId, relativePath);
+        const filePath = documentPath(this.getProjectPath(projectId), relativePath);
         if (!fs.existsSync(filePath)) {
             throw new Error(`File not found: ${relativePath}`);
         }

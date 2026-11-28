@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
-import path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
-import { resolveProjectFile } from './FileStore';
+import { createHash } from 'node:crypto';
+import { atomicWrite, inOrder } from './metadataFiles';
+import { resolveProjectFile, documentPath } from './FileStore';
 
 export interface RecoveredFile {
     relativePath: string;
@@ -15,37 +15,8 @@ interface RecoveryEntry {
     savedAt: number;
 }
 
-// Serialize manifest updates, including clears that arrive during a shadow write.
-const pending = new Map<string, Promise<unknown>>();
-function inOrder<T>(dir: string, action: () => Promise<T>): Promise<T> {
-    const previous = pending.get(dir) ?? Promise.resolve();
-    const next = previous.then(action, action);
-    pending.set(dir, next);
-    return next.finally(() => {
-        if (pending.get(dir) === next) pending.delete(dir);
-    });
-}
-
-function documentPath(dir: string, relativePath: string): string {
-    const target = resolveProjectFile(dir, relativePath);
-    if (path.relative(dir, target).split(path.sep)[0].toLowerCase() === '.recovery') {
-        throw new Error('Reserved recovery directory.');
-    }
-    return target;
-}
-
 function backupName(file: string): string {
     return createHash('sha256').update(file).digest('hex') + '.bak';
-}
-
-async function atomicWrite(target: string, data: string): Promise<void> {
-    const temp = target + '.' + randomUUID() + '.tmp';
-    try {
-        await fs.writeFile(temp, data, { flag: 'wx' });
-        await fs.rename(temp, target);
-    } finally {
-        await fs.rm(temp, { force: true });
-    }
 }
 
 async function readManifest(dir: string): Promise<Record<string, RecoveryEntry>> {

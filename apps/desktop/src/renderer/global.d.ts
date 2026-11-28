@@ -2,6 +2,7 @@ import type { Ws3Api } from '@latexllm/compile-service';
 import type { IntegrationApi } from '../shared/integration';
 import type { AtomicEdit } from './renderer';
 import type { RecoveredFile } from '../main/recoveryService';
+import type { VersionApi } from '../shared/versions';
 
 export {};
 
@@ -23,7 +24,7 @@ declare global {
     interface Window {
         integration: IntegrationApi;
         editorSelection?: () => { projectId: string | null; file: string; role: string; text: string; document: string };
-        electronAPI: {
+        electronAPI: VersionApi & {
             writeRecovery(data: { projectId: string; relativePath: string; content: string }): Promise<void>;
             checkRecovery(data: { projectId: string }): Promise<RecoveredFile[]>;
             clearRecovery(data: { projectId: string; relativePath?: string }): Promise<void>;

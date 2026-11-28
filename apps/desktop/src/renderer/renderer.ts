@@ -4,6 +4,7 @@ import { StreamLanguage, type StreamParser } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { AuthClient, type AuthUser } from './AuthClient';
 import { mountAssistant } from './assistant/panel';
+import { VersionHistoryPanel } from './versionHistory';
 
 const authClient = new AuthClient();
 let currentUser: AuthUser | null = null;
@@ -34,6 +35,56 @@ const authSubmitBtn = document.getElementById('auth-submit-btn') as HTMLButtonEl
 const authToggleBtn = document.getElementById('auth-toggle-btn') as HTMLButtonElement;
 const userStatus = document.getElementById('user-status') as HTMLSpanElement;
 const logoutBtn = document.getElementById('logout-btn') as HTMLButtonElement;
+const versionPanel = new VersionHistoryPanel({
+    getContext: () => ({ projectId: activeProjectId, relativePath: activeFile, role: activeRole }),
+    getContent: () => activeEditor?.state.doc.toString() ?? '',
+    createMilestone: label => saveNow(label),
+    restore: async (content, label) => {
+        if (!activeEditor || activeRole === 'VIEWER') return;
+        applyAtomicChanges(activeEditor, [{ from: 0, to: activeEditor.state.doc.length, insert: content }]);
+        await saveNow('Restored: ' + label);
+        activeEditor?.focus();
+    }
+});
+
+const privacyBadge = document.getElementById('local-only-global-badge') as HTMLButtonElement;
+const privacyToggle = document.getElementById('local-only') as HTMLInputElement;
+const privacyStatus = document.getElementById('privacy-status')!;
+let isLocalOnlyMode: boolean | undefined;
+
+window.addEventListener('privacy:changed', (event: Event) => {
+    const enabled = (event as CustomEvent<{ localOnly: boolean }>).detail?.localOnly;
+    if (typeof enabled !== 'boolean') return;
+    isLocalOnlyMode = enabled;
+    privacyBadge.textContent = enabled ? '● Local Only: ACTIVE' : '○ Online Mode';
+    privacyBadge.setAttribute('aria-pressed', String(enabled));
+    privacyBadge.title = enabled ? 'Turn off Local Only mode' : 'Turn on Local Only mode';
+    privacyToggle.checked = enabled;
+    privacyStatus.textContent = enabled ? 'External requests blocked' : 'Online functions available';
+});
+
+// Both controls wait for the main process to confirm the persisted setting.
+async function syncPrivacyMode(enabled?: boolean): Promise<void> {
+    privacyBadge.disabled = privacyToggle.disabled = true;
+    try {
+        const state = enabled === undefined
+            ? await window.integration.privacy.get()
+            : await window.integration.privacy.set(enabled);
+        window.dispatchEvent(new CustomEvent('privacy:changed', { detail: state }));
+    } catch (error) {
+        if (isLocalOnlyMode === undefined) privacyBadge.textContent = 'Privacy setting unavailable';
+        else privacyToggle.checked = isLocalOnlyMode;
+        privacyStatus.textContent = String(error);
+    } finally {
+        privacyBadge.disabled = false;
+        privacyToggle.disabled = isLocalOnlyMode === undefined;
+    }
+}
+
+privacyBadge.addEventListener('click', () => void syncPrivacyMode(
+    isLocalOnlyMode === undefined ? undefined : !isLocalOnlyMode
+));
+privacyToggle.addEventListener('change', () => void syncPrivacyMode(privacyToggle.checked));
 
 function enterApp(user: AuthUser): void {
     currentUser = user;
@@ -79,6 +130,7 @@ logoutBtn?.addEventListener('click', async () => {
 
     stopAutosaveDaemon();
     try {
+        await pendingSave;
         if (discard && activeProjectId) await window.electronAPI.clearRecovery({ projectId: activeProjectId });
         if (currentUser) await authClient.logout();
     } catch (error) {
@@ -95,6 +147,7 @@ logoutBtn?.addEventListener('click', async () => {
     logoutBtn.style.display = 'none';
     authOverlay.style.display = 'flex';
     activeProjectId = null;
+    versionPanel.setProjectOpen(false);
     activeEditor?.destroy();
     activeEditor = null;
     editorContainer.innerHTML = '';
@@ -107,7 +160,20 @@ async function renderProjectList() {
     if (!currentUser) return;
 
     projectList.innerHTML = '<div class="empty-state">Loading...</div>';
-    const projects = await window.electronAPI.listProjects({ ownerId: currentUser.username });
+    const user = currentUser;
+    let projects: Project[];
+    try {
+        projects = await window.electronAPI.listProjects({ ownerId: user.username });
+    } catch (error) {
+        console.error('Failed to list projects:', error);
+        if (currentUser === user) {
+            projectList.innerHTML = isLocalOnlyMode
+                ? '<div class="empty-state">Unable to load projects on this device. Local Only mode is active.</div>'
+                : '<div class="empty-state">Unable to load projects on this device.</div>';
+        }
+        return;
+    }
+    if (currentUser !== user) return;
 
     if (projects.length === 0) {
         projectList.innerHTML = '<div class="empty-state">No projects found. Create one below.</div>';
@@ -206,6 +272,7 @@ async function openProject(id: string, name: string, role: string) {
         projectOverlay.style.display = 'none';
         userStatus.textContent = `User: ${user?.username} | Project: ${name} | Role: ${role}`;
         initEditor(content);
+        versionPanel.setProjectOpen(true);
         startAutosaveDaemon();
         window.dispatchEvent(new CustomEvent('app:projectOpened', { detail: { id } }));
     } catch (error) {
@@ -259,36 +326,54 @@ function stopAutosaveDaemon(): void {
     autosaveTimer = undefined;
 }
 
-async function saveNow(editor: EditorView, projectId: string, relativePath: string): Promise<void> {
+function saveNow(versionLabel?: string): Promise<void> {
+    if (!activeEditor || !activeProjectId || !currentUser || activeRole === 'VIEWER') return Promise.resolve();
+    const editor = activeEditor;
     const doc = editor.state.doc;
-    setSaveIndicator('Saving...', '#3498db');
-    try {
-        await window.electronAPI.saveFile({ projectId, relativePath, content: doc.toString() });
-        await window.electronAPI.clearRecovery({ projectId, relativePath });
-        if (activeEditor !== editor) return;
-        recoveredBuffers.delete(relativePath);
-        if (editor.state.doc === doc) {
-            hasUnsavedChanges = false;
-            isRecoveryDirty = false;
-            setSaveIndicator(null);
+    const file = { projectId: activeProjectId, relativePath: activeFile };
+    const authorId = currentUser.username;
+    const persist = async () => {
+        setSaveIndicator('Saving...', '#3498db');
+        const content = doc.toString();
+        try {
+            await window.electronAPI.saveFile({ ...file, content });
+            await window.electronAPI.clearRecovery(file);
+            if (versionLabel !== undefined) {
+                await window.electronAPI.createVersion({ ...file, authorId, content, label: versionLabel });
+                void versionPanel.refresh();
+            }
+            if (activeEditor !== editor) return;
+            recoveredBuffers.delete(file.relativePath);
+            if (editor.state.doc === doc) {
+                hasUnsavedChanges = false;
+                isRecoveryDirty = false;
+                setSaveIndicator(null);
+            } else {
+                setSaveIndicator('*Unsaved');
+            }
+        } catch (error) {
+            if (activeEditor === editor) setSaveIndicator('Save failed', '#e74c3c');
+            throw error;
         }
-    } catch (error) {
-        if (activeEditor === editor) setSaveIndicator('Save failed', '#e74c3c');
-        throw error;
-    }
+    };
+    // Capture the requested revision immediately and commit saves in request order.
+    const task = (pendingSave ?? Promise.resolve()).then(persist, persist);
+    pendingSave = task;
+    return task.finally(() => { if (pendingSave === task) pendingSave = undefined; });
 }
 
 async function flushSave(): Promise<void> {
-    while (hasUnsavedChanges && activeProjectId && activeEditor && activeRole !== 'VIEWER') {
-        pendingSave ??= saveNow(activeEditor, activeProjectId, activeFile).finally(() => { pendingSave = undefined; });
-        await pendingSave;
+    while (pendingSave || (hasUnsavedChanges && activeProjectId && activeEditor && activeRole !== 'VIEWER')) {
+        await (pendingSave ?? saveNow());
     }
 }
 
 window.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        void flushSave().catch(error => console.error('Manual save failed:', error));
+        if (!event.repeat && !document.querySelector('dialog[open]')) {
+            void saveNow('Manual Save').catch(error => console.error('Manual save failed:', error));
+        }
     }
 });
 
@@ -322,6 +407,7 @@ window.EditorView = {
         if (editor !== activeEditor) return;
         activeFile = relativePath;
         initEditor(content);
+        void versionPanel.refresh();
     },
     setCursor(line: number) {
         if (!activeEditor) return;
@@ -393,4 +479,5 @@ window.editorSelection = () => ({ projectId: activeProjectId, file: activeFile, 
     text: activeEditor ? activeEditor.state.sliceDoc(activeEditor.state.selection.main.from, activeEditor.state.selection.main.to) : '',
     document: activeEditor?.state.doc.toString() ?? '' });
 mountAssistant();
+void syncPrivacyMode();
 void window.integration.auth.restore().then(user => { if (user) enterApp(user); }).catch(() => {});

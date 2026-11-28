@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { AiRequest, AiEvent, IntegrationApi } from '../shared/integration';
+import type { VersionApi } from '../shared/versions';
 
 const integration: IntegrationApi = {
     auth: {
@@ -34,7 +35,15 @@ const integration: IntegrationApi = {
 };
 contextBridge.exposeInMainWorld('integration', integration);
 
+const versions: VersionApi = {
+    createVersion: data => ipcRenderer.invoke('versions:create', data),
+    listVersions: data => ipcRenderer.invoke('versions:list', data),
+    getVersion: data => ipcRenderer.invoke('versions:get', data),
+    restoreVersion: data => ipcRenderer.invoke('versions:restore', data)
+};
+
 contextBridge.exposeInMainWorld('electronAPI', {
+    ...versions,
     writeRecovery: (data: { projectId: string; relativePath: string; content: string }) => ipcRenderer.invoke('recovery:write', data),
     checkRecovery: (data: { projectId: string }) => ipcRenderer.invoke('recovery:check', data),
     clearRecovery: (data: { projectId: string; relativePath?: string }) => ipcRenderer.invoke('recovery:clear', data),
@@ -58,3 +67,4 @@ contextBridge.exposeInMainWorld('ws3', {
     info: () => ipcRenderer.invoke('ws3:info'),
     projectOpened: (projectId: string) => ipcRenderer.send('ws3:projectOpened', projectId)
 });
+    
