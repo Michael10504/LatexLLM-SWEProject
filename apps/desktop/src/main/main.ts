@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, session } from 'electron';
 import * as path from 'path';
 import { FileStore } from './FileStore';
+import { checkRecovery, clearRecovery, writeRecovery } from './recoveryService';
 import { ProjectRepository } from './ProjectRepository';
 import { registerWs3 } from './ws3';
 import { registerIntegration } from './integration';
@@ -81,6 +82,19 @@ app.whenReady().then(() => {
         if (typeof content !== 'string') throw new Error('Invalid document content.');
         fileStore.saveFile(projectId, relativePath, content);
         return { success: true };
+    });
+
+    ipcMain.handle('recovery:write', (_event, { projectId, relativePath, content }) => {
+        integration.project(projectId, true);
+        return writeRecovery(fileStore.getProjectPath(projectId), relativePath, content);
+    });
+    ipcMain.handle('recovery:check', (_event, { projectId }) => {
+        integration.project(projectId, true);
+        return checkRecovery(fileStore.getProjectPath(projectId));
+    });
+    ipcMain.handle('recovery:clear', (_event, { projectId, relativePath }) => {
+        integration.project(projectId, true);
+        return clearRecovery(fileStore.getProjectPath(projectId), relativePath);
     });
 
     ipcMain.handle('get-storage-stats', (_event, { projectId }) => {

@@ -1,5 +1,7 @@
 import type { Ws3Api } from '@latexllm/compile-service';
 import type { IntegrationApi } from '../shared/integration';
+import type { AtomicEdit } from './renderer';
+import type { RecoveredFile } from '../main/recoveryService';
 
 export {};
 
@@ -22,6 +24,9 @@ declare global {
         integration: IntegrationApi;
         editorSelection?: () => { projectId: string | null; file: string; role: string; text: string; document: string };
         electronAPI: {
+            writeRecovery(data: { projectId: string; relativePath: string; content: string }): Promise<void>;
+            checkRecovery(data: { projectId: string }): Promise<RecoveredFile[]>;
+            clearRecovery(data: { projectId: string; relativePath?: string }): Promise<void>;
             ping: () => Promise<string>;
             createProject: (data: {
                 name: string;
@@ -46,8 +51,9 @@ declare global {
                 projectId: string;
             }) => Promise<StorageStats>;
         };
-        /** Editor hooks used by the WS-3 compile panel (set by renderer.ts; see compilePanel.ts). */
+        /** Active editor hooks for the compile panel and DiffView. */
         EditorView?: {
+            applyAtomicChanges(edits: AtomicEdit[]): void;
             open(relativePath: string): Promise<void>;
             setCursor(line: number): void;
             saveAll(): Promise<void>;

@@ -35,6 +35,9 @@ const integration: IntegrationApi = {
 contextBridge.exposeInMainWorld('integration', integration);
 
 contextBridge.exposeInMainWorld('electronAPI', {
+    writeRecovery: (data: { projectId: string; relativePath: string; content: string }) => ipcRenderer.invoke('recovery:write', data),
+    checkRecovery: (data: { projectId: string }) => ipcRenderer.invoke('recovery:check', data),
+    clearRecovery: (data: { projectId: string; relativePath?: string }) => ipcRenderer.invoke('recovery:clear', data),
     ping: () => ipcRenderer.invoke('ping-main'),
     createProject: (data: { name: string; ownerId: string }) => ipcRenderer.invoke('create-project', data),
     listProjects: (data: { ownerId: string }) => ipcRenderer.invoke('list-projects', data),

@@ -2,6 +2,21 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ProjectFile, StorageStats } from './types';
 
+export function resolveProjectFile(projectDir: string, relativePath: string): string {
+    if (typeof relativePath !== 'string' || !relativePath || path.isAbsolute(relativePath)) throw new Error('Invalid file path.');
+    const root = path.resolve(projectDir);
+    if (fs.existsSync(root) && fs.lstatSync(root).isSymbolicLink()) throw new Error('Symbolic project roots are not allowed.');
+    const target = path.resolve(root, relativePath);
+    const relative = path.relative(root, target);
+    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error('Path outside project.');
+    let current = root;
+    for (const part of relative.split(path.sep)) {
+        current = path.join(current, part);
+        if (fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Symbolic links are not allowed in project files.');
+    }
+    return target;
+}
+
 export class FileStore {
     private baseDir: string;
     private readonly ALLOWED_EXTENSIONS = new Set(['.tex', '.bib', '.sty', '.png', '.jpg', '.pdf']);
@@ -23,16 +38,10 @@ export class FileStore {
     }
 
     private resolveFile(projectId: string, relativePath: string): string {
-        if (typeof relativePath !== 'string' || !relativePath || path.isAbsolute(relativePath)) throw new Error('Invalid file path.');
-        const root = path.resolve(this.getProjectPath(projectId));
-        if (fs.existsSync(root) && fs.lstatSync(root).isSymbolicLink()) throw new Error('Symbolic project roots are not allowed.');
-        const target = path.resolve(root, relativePath);
-        const relative = path.relative(root, target);
-        if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error('Path outside project.');
-        let current = root;
-        for (const part of relative.split(path.sep)) {
-            current = path.join(current, part);
-            if (fs.existsSync(current) && fs.lstatSync(current).isSymbolicLink()) throw new Error('Symbolic links are not allowed in project files.');
+        const root = this.getProjectPath(projectId);
+        const target = resolveProjectFile(root, relativePath);
+        if (path.relative(root, target).split(path.sep)[0].toLowerCase() === '.recovery') {
+            throw new Error('Reserved recovery directory.');
         }
         return target;
     }
@@ -61,6 +70,7 @@ export class FileStore {
         const traverse = (dir: string) => {
             const entries = fs.readdirSync(dir, { withFileTypes: true });
             for (const entry of entries) {
+                if (dir === projectPath && entry.name.toLowerCase() === '.recovery') continue;
                 const fullPath = path.join(dir, entry.name);
                 if (entry.isDirectory()) {
                     traverse(fullPath);

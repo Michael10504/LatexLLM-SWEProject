@@ -1,4 +1,5 @@
 import { EditorView, basicSetup } from 'codemirror';
+import { Transaction, type ChangeSpec } from '@codemirror/state';
 import { StreamLanguage, type StreamParser } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { AuthClient, type AuthUser } from './AuthClient';
@@ -70,12 +71,23 @@ authSubmitBtn?.addEventListener('click', async () => {
 
 // Logout Handler with UC-03 Unsaved Changes Check
 logoutBtn?.addEventListener('click', async () => {
-    if (hasUnsavedChanges) {
+    const discard = hasUnsavedChanges || recoveredBuffers.size > 0;
+    if (discard) {
         const confirmLogout = window.confirm('You have unsaved changes in your document. Are you sure you want to log out without saving?');
         if (!confirmLogout) return;
     }
 
-    if (currentUser) await authClient.logout();
+    stopAutosaveDaemon();
+    try {
+        if (discard && activeProjectId) await window.electronAPI.clearRecovery({ projectId: activeProjectId });
+        if (currentUser) await authClient.logout();
+    } catch (error) {
+        startAutosaveDaemon();
+        window.alert(String(error));
+        return;
+    }
+    recoveredBuffers.clear();
+    isRecoveryDirty = false;
 
     currentUser = null;
     hasUnsavedChanges = false;
@@ -138,96 +150,176 @@ async function renderProjectList() {
 }
 
 
-async function openProject(id: string, name: string, role: string) {
-    if (saveTimeout) {
-        clearTimeout(saveTimeout);
-        saveTimeout = null;
-    }
-    await flushSave();
-    activeProjectId = id;
-    activeRole = role;
-    activeFile = 'main.tex';
-    projectOverlay.style.display = 'none';
+const recoveredBuffers = new Map<string, string>();
+const AUTOSAVE_INTERVAL_MS = 60_000;
+let autosaveTimer: ReturnType<typeof setInterval> | undefined;
+let isRecoveryDirty = false;
+let pendingSave: Promise<void> | undefined;
 
-    // Update status bar
-    const statusBar = document.getElementById('status-bar');
-    if (statusBar) {
-        statusBar.firstElementChild!.textContent = `User: ${currentUser?.username} | Project: ${name} | Role: ${role}`;
+function showCrashRecoveryDialog(files: { relativePath: string; savedAt: number }[]): Promise<'recover' | 'discard'> {
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('aria-label', 'Unsaved changes detected');
+    dialog.innerHTML = '<h3>Unsaved changes detected</h3><p>These files have recovered edits.</p><ul></ul>'
+        + '<button value="discard">Discard</button> <button value="recover" autofocus>Recover Unsaved Changes</button>';
+    const list = dialog.querySelector('ul')!;
+    for (const file of files) {
+        const item = document.createElement('li');
+        item.textContent = `${file.relativePath} - autosaved ${new Date(file.savedAt).toLocaleString()}`;
+        list.append(item);
     }
-
-    try {
-        const mainTexContent = await window.electronAPI.readFile({ projectId: id, relativePath: 'main.tex' });
-        initEditor(mainTexContent);
-    } catch (error) {
-        console.error('Failed to open main.tex:', error);
-        initEditor('% Error loading main.tex');
-    }
-    window.dispatchEvent(new CustomEvent('app:projectOpened', { detail: { id } })); // WS-3 compile panel
+    dialog.addEventListener('cancel', event => event.preventDefault());
+    document.body.append(dialog);
+    return new Promise(resolve => {
+        for (const button of dialog.querySelectorAll('button')) {
+            button.onclick = () => {
+                dialog.close();
+                dialog.remove();
+                resolve(button.value === 'recover' ? 'recover' : 'discard');
+            };
+        }
+        dialog.showModal();
+    });
 }
 
-let saveTimeout: ReturnType<typeof setTimeout> | null = null;
-const AUTO_SAVE_DELAY_MS = 1500;
+async function openProject(id: string, name: string, role: string) {
+    if (projectList.inert) return;
+    projectList.inert = true;
+    const user = currentUser;
+    try {
+        await flushSave();
+        const recovered = role === 'VIEWER' ? [] : await window.electronAPI.checkRecovery({ projectId: id });
+        if (user !== currentUser) return;
+        let buffers = recovered;
+        if (recovered.length && await showCrashRecoveryDialog(recovered) === 'discard') {
+            await window.electronAPI.clearRecovery({ projectId: id });
+            buffers = [];
+        }
+        const initial = buffers.find(file => file.relativePath === 'main.tex') ?? buffers[0];
+        const file = initial?.relativePath ?? 'main.tex';
+        const content = initial?.content ?? await window.electronAPI.readFile({ projectId: id, relativePath: file });
+        if (user !== currentUser) return;
+        recoveredBuffers.clear();
+        for (const buffer of buffers) recoveredBuffers.set(buffer.relativePath, buffer.content);
+        activeProjectId = id;
+        activeFile = file;
+        activeRole = role;
+        projectOverlay.style.display = 'none';
+        userStatus.textContent = `User: ${user?.username} | Project: ${name} | Role: ${role}`;
+        initEditor(content);
+        startAutosaveDaemon();
+        window.dispatchEvent(new CustomEvent('app:projectOpened', { detail: { id } }));
+    } catch (error) {
+        projectError.textContent = String(error);
+    } finally {
+        projectList.inert = false;
+    }
+}
 
-const autoSaveExtension = EditorView.updateListener.of((update) => {
-    if (!update.docChanged) return;
-
-    hasUnsavedChanges = true;
+function setSaveIndicator(text: string | null, color = '#f1c40f'): void {
     let indicator = document.getElementById('saving-indicator');
+    if (!text) {
+        indicator?.remove();
+        return;
+    }
     if (!indicator) {
         indicator = document.createElement('span');
         indicator.id = 'saving-indicator';
-        indicator.style.cssText = 'color:#f1c40f;margin-left:12px;font-style:italic;';
-        document.getElementById('status-bar')?.firstElementChild?.appendChild(indicator);
+        indicator.style.cssText = 'margin-left:12px;font-style:italic;';
+        userStatus.append(indicator);
     }
-    indicator.textContent = '*Unsaved';
-    indicator.style.color = '#f1c40f';
+    indicator.textContent = text;
+    indicator.style.color = color;
+}
 
-    if (saveTimeout) clearTimeout(saveTimeout);
-    const projectIdToSave = activeProjectId;
-    const fileToSave = activeFile;
-    saveTimeout = setTimeout(() => {
-        saveTimeout = null;
-        if (!projectIdToSave) return;
-        void saveNow(projectIdToSave, fileToSave, update.state.doc.toString()).catch(() => { /* indicator shows it */ });
-    }, AUTO_SAVE_DELAY_MS);
+const dirtyTrackingExtension = EditorView.updateListener.of(update => {
+    if (!update.docChanged) return;
+    hasUnsavedChanges = true;
+    isRecoveryDirty = true;
+    setSaveIndicator('*Unsaved');
 });
 
-async function saveNow(projectId: string, relativePath: string, content: string): Promise<void> {
-    const savingIndicator = document.getElementById('saving-indicator');
-    if (savingIndicator) {
-        savingIndicator.textContent = 'Saving...';
-        savingIndicator.style.color = '#3498db';
-    }
+function startAutosaveDaemon(): void {
+    stopAutosaveDaemon();
+    if (!activeProjectId || activeRole === 'VIEWER') return;
+    autosaveTimer = setInterval(() => {
+        if (!activeProjectId || !activeEditor || !isRecoveryDirty || pendingSave) return;
+        const editor = activeEditor;
+        isRecoveryDirty = false;
+        void window.electronAPI.writeRecovery({
+            projectId: activeProjectId, relativePath: activeFile, content: editor.state.doc.toString()
+        }).catch(error => {
+            console.error('Shadow autosave failed:', error);
+            if (activeEditor === editor && hasUnsavedChanges) isRecoveryDirty = true;
+        });
+    }, AUTOSAVE_INTERVAL_MS);
+}
+
+function stopAutosaveDaemon(): void {
+    clearInterval(autosaveTimer);
+    autosaveTimer = undefined;
+}
+
+async function saveNow(editor: EditorView, projectId: string, relativePath: string): Promise<void> {
+    const doc = editor.state.doc;
+    setSaveIndicator('Saving...', '#3498db');
     try {
-        await window.electronAPI.saveFile({ projectId, relativePath, content });
-        hasUnsavedChanges = false;
-        savingIndicator?.remove();
-    } catch (error) {
-        console.error('Auto-save failed:', error);
-        const failedIndicator = document.getElementById('saving-indicator');
-        if (failedIndicator) {
-            failedIndicator.textContent = 'Save Failed!';
-            failedIndicator.style.color = '#e74c3c';
+        await window.electronAPI.saveFile({ projectId, relativePath, content: doc.toString() });
+        await window.electronAPI.clearRecovery({ projectId, relativePath });
+        if (activeEditor !== editor) return;
+        recoveredBuffers.delete(relativePath);
+        if (editor.state.doc === doc) {
+            hasUnsavedChanges = false;
+            isRecoveryDirty = false;
+            setSaveIndicator(null);
         }
+    } catch (error) {
+        if (activeEditor === editor) setSaveIndicator('Save failed', '#e74c3c');
         throw error;
     }
 }
 
-/** Saves the open file now if an auto-save is pending (WS-3 "save before compile", C1). */
 async function flushSave(): Promise<void> {
-    if (!saveTimeout || !activeProjectId || !activeEditor) return;
-    clearTimeout(saveTimeout);
-    saveTimeout = null;
-    await saveNow(activeProjectId, activeFile, activeEditor.state.doc.toString());
+    while (hasUnsavedChanges && activeProjectId && activeEditor && activeRole !== 'VIEWER') {
+        pendingSave ??= saveNow(activeEditor, activeProjectId, activeFile).finally(() => { pendingSave = undefined; });
+        await pendingSave;
+    }
 }
 
-// Editor hooks for the WS-3 compile panel: save before compile, and jump to file:line from the log.
+window.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        void flushSave().catch(error => console.error('Manual save failed:', error));
+    }
+});
+
+export interface AtomicEdit {
+    from: number;
+    to: number;
+    insert: string;
+}
+
+/** All ranges use offsets in the document before this batch. */
+export function applyAtomicChanges(view: EditorView, edits: AtomicEdit[]): void {
+    if (edits.length === 0) return;
+
+    const changes: ChangeSpec = edits.map(({ from, to, insert }) => ({ from, to, insert }));
+    view.dispatch({ changes, annotations: Transaction.userEvent.of('ai.apply') });
+}
+
 window.EditorView = {
     saveAll: flushSave,
+    applyAtomicChanges(edits) {
+        if (!activeEditor || activeRole === 'VIEWER') return;
+        applyAtomicChanges(activeEditor, edits);
+    },
     async open(relativePath: string) {
         if (!activeProjectId || relativePath === activeFile) return;
+        const editor = activeEditor;
+        const content = recoveredBuffers.get(relativePath)
+            ?? await window.electronAPI.readFile({ projectId: activeProjectId, relativePath });
+        if (editor !== activeEditor) return;
         await flushSave();
-        const content = await window.electronAPI.readFile({ projectId: activeProjectId, relativePath });
+        if (editor !== activeEditor) return;
         activeFile = relativePath;
         initEditor(content);
     },
@@ -253,11 +345,14 @@ function initEditor(content: string): void {
             // The legacy mode's parser is runtime-compatible; the cast bridges the
             // duplicate StreamParser type identities reported by this TypeScript setup.
             StreamLanguage.define(stex as unknown as StreamParser<unknown>), // LaTeX syntax highlighting
-            autoSaveExtension,
+            dirtyTrackingExtension,
             EditorView.editable.of(activeRole !== 'VIEWER')
         ],
         parent: editorContainer
     });
+    hasUnsavedChanges = recoveredBuffers.has(activeFile);
+    isRecoveryDirty = false;
+    setSaveIndicator(hasUnsavedChanges ? '*Recovered (Unsaved)' : null, '#f39c12');
 }
 
 createProjectBtn?.addEventListener('click', async () => {
