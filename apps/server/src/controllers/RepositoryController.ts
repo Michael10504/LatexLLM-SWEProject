@@ -3,6 +3,9 @@ import { Role } from '@prisma/client';
 import { prisma } from '../config/db';
 import { accessControl } from '../services/AccessControl';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
+import { syncService } from '../sync/SyncService';
+import { projectEvents } from '../sync/ProjectEvents';
+import { sendError } from '../services/ServiceError';
 
 export class RepositoryController {
   // GET /projects (FR-01.5, Sequence Diagram 3 steps 8-9)
@@ -61,30 +64,40 @@ export class RepositoryController {
         return;
       }
 
-      // 3. Create project with main.tex and assign OWNER role (FR-01.1)
-      const project = await prisma.project.create({
-        data: {
-          name: trimmedName,
-          mainFile: 'main.tex',
-          sizeBytes: 0,
-          hasServerCopy: true,
-          memberships: {
-            create: {
-              username,
-              role: Role.OWNER
+      // 3. Create project with main.tex and assign OWNER role (FR-01.1).
+      // Sprint 2: the server copy starts at revision 1 holding main.tex, or the
+      // supplied {files, mainFile} of a project that so far existed only locally
+      // (UC-27 2c: the server creates the central copy and registers the Owner).
+      let excluded: string[] = [];
+      const project = await prisma.$transaction(async (tx) => {
+        const created = await tx.project.create({
+          data: {
+            name: trimmedName,
+            mainFile: 'main.tex',
+            sizeBytes: 0,
+            hasServerCopy: true,
+            memberships: {
+              create: {
+                username,
+                role: Role.OWNER
+              }
             }
           }
-        }
-      });
+        });
+        ({ excluded } = await syncService.importInitial(tx, created.id, username, req.body.files, req.body.mainFile));
+        return tx.project.findUniqueOrThrow({ where: { id: created.id } });
+      }, { timeout: 30000, maxWait: 30000 });
 
       res.status(201).json({
         id: project.id,
         name: project.name,
         mainFile: project.mainFile,
-        role: Role.OWNER
+        headRev: project.headRev,
+        role: Role.OWNER,
+        ...(excluded.length ? { excluded } : {})
       });
     } catch (error) {
-      res.status(500).json({ error: 'Internal server error while creating project.' });
+      sendError(res, error, 'Internal server error while creating project.');
     }
   }
 
@@ -109,12 +122,19 @@ export class RepositoryController {
         return;
       }
 
+      // Sprint 2: content reaches the server copy only through a revision-checked
+      // push (UC-27). Refuse file content here so it cannot bypass FR-10.3.
+      if (req.body?.files !== undefined) {
+        res.status(400).json({ error: 'Upload changes with POST /projects/:id/push {baseRev, changes}.', code: 'USE_PUSH' });
+        return;
+      }
+
       res.status(200).json({
         message: 'Project files updated successfully.',
         projectId
       });
     } catch (error) {
-      res.status(500).json({ error: 'Internal server error while updating project files.' });
+      sendError(res, error, 'Internal server error while updating project files.');
     }
   }
 
@@ -142,6 +162,8 @@ export class RepositoryController {
       await prisma.project.delete({
         where: { id: projectId }
       });
+      // Versions, revisions, invitations and file copies cascade; event sockets close.
+      projectEvents.projectDeleted(projectId);
 
       res.status(200).json({
         message: 'Project permanently deleted.'

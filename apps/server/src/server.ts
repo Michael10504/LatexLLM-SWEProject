@@ -6,6 +6,7 @@ import path from 'path';
 import dotenv from 'dotenv';
 import { app } from './app';
 import { logger } from './config/logger';
+import { projectEvents } from './sync/ProjectEvents';
 
 dotenv.config();
 
@@ -35,8 +36,11 @@ if (fs.existsSync(keyPath) && fs.existsSync(certPath)) {
   });
 }
 
+// Sprint 2: notification-only WebSocket (/events/<projectId>) on the same HTTPS port.
+projectEvents.attach(server);
+
 const shutdown = () => {
-  server.close(() => process.exit(0));
+  projectEvents.shutdown().finally(() => server.close(() => process.exit(0)));
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

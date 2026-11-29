@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { userRepository } from '../repositories/UserRepository';
 import { sessionStore } from '../repositories/SessionStore';
+import { projectEvents } from '../sync/ProjectEvents';
 import { passwordPolicy } from '../services/PasswordPolicy';
 import { passwordHasher } from '../services/PasswordHasher';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
@@ -128,6 +129,8 @@ export class AuthController {
       const token = req.user?.token;
       if (token) {
         await sessionStore.invalidate(token);
+        // FR-09.6: an ended session also ends its event sockets.
+        projectEvents.sessionInvalidated(token);
       }
       res.status(200).json({ message: 'Logged out successfully.' });
     } catch (error) {
