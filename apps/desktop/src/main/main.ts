@@ -6,7 +6,7 @@ import { ProjectRepository } from './ProjectRepository';
 import { registerWs3 } from './ws3';
 import { registerIntegration } from './integration';
 import { randomUUID } from 'node:crypto';
-import { createVersion, getVersion, listVersions } from './versionService';
+import { registerCollaboration } from './collaboration';
 
 let fileStore: FileStore;
 let projectRepo: ProjectRepository;
@@ -47,7 +47,9 @@ app.whenReady().then(() => {
     projectRepo = new ProjectRepository(path.join(userDataPath, 'app_metadata.db'));
     const integration = registerIntegration(ipcMain, { userData: userDataPath,
         root: path.resolve(__dirname, '../../../..'), projects: projectRepo, window: () => window });
-    app.on('before-quit', () => { void integration.stop(); });
+    const stopEvents = registerCollaboration(integration, projectRepo, fileStore, event => window?.webContents.send('sync:event', event));
+    app.on('before-quit', () => { stopEvents(); void integration.stop(); });
+    app.on('browser-window-created', (_, created) => created.once('closed', stopEvents));
 
     // Ping Test Handler
     ipcMain.handle('ping-main', () => 'Pong from the Main Process!');
@@ -79,9 +81,9 @@ app.whenReady().then(() => {
     });
 
     ipcMain.handle('save-file', (_event, { projectId, relativePath, content }) => {
-        integration.project(projectId, true);
+        const project = integration.project(projectId, true);
         if (typeof content !== 'string') throw new Error('Invalid document content.');
-        fileStore.saveFile(projectId, relativePath, content);
+        fileStore.saveFile(projectId, relativePath, content, project.mainFile);
         return { success: true };
     });
 
@@ -98,27 +100,9 @@ app.whenReady().then(() => {
         return clearRecovery(fileStore.getProjectPath(projectId), relativePath);
     });
 
-    // Offline version provider. An online provider can use the same IPC contract.
-    ipcMain.handle('versions:create', (_event, data) => {
-        integration.project(data.projectId, true);
-        return createVersion(fileStore.getProjectPath(data.projectId), { ...data, authorId: integration.requireUser() });
-    });
-    ipcMain.handle('versions:list', (_event, { projectId, relativePath }) => {
-        integration.project(projectId);
-        return listVersions(fileStore.getProjectPath(projectId), relativePath);
-    });
-    ipcMain.handle('versions:get', (_event, { projectId, versionId }) => {
-        integration.project(projectId);
-        return getVersion(fileStore.getProjectPath(projectId), versionId);
-    });
-    ipcMain.handle('versions:restore', (_event, { projectId, versionId }) => {
-        integration.project(projectId, true);
-        return getVersion(fileStore.getProjectPath(projectId), versionId);
-    });
-
     ipcMain.handle('get-storage-stats', (_event, { projectId }) => {
-        integration.project(projectId);
-        return fileStore.calculateStats(projectId);
+        const project = integration.project(projectId);
+        return fileStore.calculateStats(projectId, project.mainFile);
     });
 
     // WS-3: sandboxed compilation + PDF preview (IF-03). The renderer only sends a project id;

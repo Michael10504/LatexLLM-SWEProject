@@ -1,10 +1,12 @@
 import { EditorView, basicSetup } from 'codemirror';
-import { Transaction, type ChangeSpec } from '@codemirror/state';
+import { Compartment, EditorState, Transaction, type ChangeSpec } from '@codemirror/state';
 import { StreamLanguage, type StreamParser } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { AuthClient, type AuthUser } from './AuthClient';
 import { mountAssistant } from './assistant/panel';
 import { VersionHistoryPanel } from './versionHistory';
+import { remoteDashboard, resolveConflicts, showSharing } from './collaborationUI';
+import type { SyncStatus } from '../shared/sync';
 
 const authClient = new AuthClient();
 let currentUser: AuthUser | null = null;
@@ -13,6 +15,13 @@ let hasUnsavedChanges = false; // Tracks modified document buffer status for UC-
 let activeProjectId: string | null = null;
 let activeEditor: EditorView | null = null;
 let activeRole = 'OWNER';
+const permissions = new Compartment();
+let syncState: SyncStatus | undefined;
+let headRev = 0;
+let disconnected = false;
+let syncing = false;
+let activeName = '';
+let listGeneration = 0;
 let activeFile = 'main.tex'; // file shown in the editor (relative to the project folder)
 const editorContainer = document.getElementById('editor-view') as HTMLDivElement;
 
@@ -39,6 +48,13 @@ const versionPanel = new VersionHistoryPanel({
     getContext: () => ({ projectId: activeProjectId, relativePath: activeFile, role: activeRole }),
     getContent: () => activeEditor?.state.doc.toString() ?? '',
     createMilestone: label => saveNow(label),
+    serverRestore: async (versionId, relativePath) => {
+        await runSync(async id => {
+            const result = await window.electronAPI.restoreVersion({ projectId: id, versionId, relativePath, server: true });
+            if (!('server' in result)) throw new Error('Server restore unavailable.');
+            return result.status;
+        }, true);
+    },
     restore: async (content, label) => {
         if (!activeEditor || activeRole === 'VIEWER') return;
         applyAtomicChanges(activeEditor, [{ from: 0, to: activeEditor.state.doc.length, insert: content }]);
@@ -61,6 +77,8 @@ window.addEventListener('privacy:changed', (event: Event) => {
     privacyBadge.title = enabled ? 'Turn off Local Only mode' : 'Turn on Local Only mode';
     privacyToggle.checked = enabled;
     privacyStatus.textContent = enabled ? 'External requests blocked' : 'Online functions available';
+    if (activeProjectId) { void refreshStatus(); void versionPanel.refresh(); }
+    else if (currentUser) void renderProjectList();
 });
 
 // Both controls wait for the main process to confirm the persisted setting.
@@ -138,22 +156,34 @@ logoutBtn?.addEventListener('click', async () => {
         window.alert(String(error));
         return;
     }
-    recoveredBuffers.clear();
-    isRecoveryDirty = false;
-
+    resetWorkspace();
     currentUser = null;
-    hasUnsavedChanges = false;
     userStatus.innerText = 'User: Not Logged In';
     logoutBtn.style.display = 'none';
     authOverlay.style.display = 'flex';
+    projectOverlay.style.display = 'none';
+});
+
+function resetWorkspace() {
+    stopAutosaveDaemon();
+    for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close();
+    recoveredBuffers.clear();
+    isRecoveryDirty = false;
+
+    hasUnsavedChanges = false;
     activeProjectId = null;
+    syncState = undefined;
+    syncing = false;
+    disconnected = false;
+    headRev = 0;
+    document.getElementById('sync-toolbar')!.hidden = true;
+    document.getElementById('remote-projects')!.replaceChildren();
     versionPanel.setProjectOpen(false);
     activeEditor?.destroy();
     activeEditor = null;
     editorContainer.innerHTML = '';
-    projectOverlay.style.display = 'none';
     window.dispatchEvent(new CustomEvent('app:projectClosed')); // WS-3 compile panel
-});
+}
 
 //Project Handling
 async function renderProjectList() {
@@ -161,6 +191,8 @@ async function renderProjectList() {
 
     projectList.innerHTML = '<div class="empty-state">Loading...</div>';
     const user = currentUser;
+    const generation = ++listGeneration;
+    const valid = () => user === currentUser && generation === listGeneration && !activeProjectId;
     let projects: Project[];
     try {
         projects = await window.electronAPI.listProjects({ ownerId: user.username });
@@ -173,10 +205,11 @@ async function renderProjectList() {
         }
         return;
     }
-    if (currentUser !== user) return;
+    if (!valid()) return;
 
     if (projects.length === 0) {
         projectList.innerHTML = '<div class="empty-state">No projects found. Create one below.</div>';
+        await remoteDashboard(projects, renderProjectList, valid);
         return;
     }
 
@@ -196,12 +229,14 @@ async function renderProjectList() {
         // Actions section (Delete button)
         const actions = document.createElement('div');
         actions.className = 'project-actions';
+        actions.id = 'actions-' + proj.id;
         const deleteBtn = document.createElement('button');
-        deleteBtn.innerText = 'Delete';
+        deleteBtn.innerText = proj.remoteProjectId ? 'Remove download' : 'Delete';
         deleteBtn.disabled = proj.role !== 'OWNER';
         deleteBtn.addEventListener('click', async (e) => {
             e.stopPropagation(); // Prevent opening the project when clicking delete
-            const confirmDelete = window.confirm(`Permanently delete project '${proj.name}'? This cannot be undone.`);
+            const confirmDelete = window.confirm(proj.remoteProjectId ? `Remove this device's copy of '${proj.name}', including unsynced edits?`
+                : `Permanently delete project '${proj.name}'? This cannot be undone.`);
             if (confirmDelete) {
                 await window.electronAPI.deleteProject({ id: proj.id });
                 renderProjectList(); // Refresh list
@@ -213,7 +248,10 @@ async function renderProjectList() {
         item.appendChild(actions);
         projectList.appendChild(item);
     });
+    await remoteDashboard(projects, renderProjectList, valid);
 }
+
+document.getElementById('refresh-projects')!.onclick = () => void renderProjectList();
 
 
 const recoveredBuffers = new Map<string, string>();
@@ -253,6 +291,8 @@ async function openProject(id: string, name: string, role: string) {
     const user = currentUser;
     try {
         await flushSave();
+        const state = await window.sync.status(id);
+        role = state.role;
         const recovered = role === 'VIEWER' ? [] : await window.electronAPI.checkRecovery({ projectId: id });
         if (user !== currentUser) return;
         let buffers = recovered;
@@ -260,8 +300,8 @@ async function openProject(id: string, name: string, role: string) {
             await window.electronAPI.clearRecovery({ projectId: id });
             buffers = [];
         }
-        const initial = buffers.find(file => file.relativePath === 'main.tex') ?? buffers[0];
-        const file = initial?.relativePath ?? 'main.tex';
+        const initial = buffers.find(file => file.relativePath === state.mainFile) ?? buffers[0];
+        const file = initial?.relativePath ?? state.mainFile;
         const content = initial?.content ?? await window.electronAPI.readFile({ projectId: id, relativePath: file });
         if (user !== currentUser) return;
         recoveredBuffers.clear();
@@ -269,11 +309,18 @@ async function openProject(id: string, name: string, role: string) {
         activeProjectId = id;
         activeFile = file;
         activeRole = role;
+        activeName = name;
+        syncState = state;
+        headRev = state.baseRev;
+        disconnected = false;
         projectOverlay.style.display = 'none';
         userStatus.textContent = `User: ${user?.username} | Project: ${name} | Role: ${role}`;
         initEditor(content);
         versionPanel.setProjectOpen(true);
         startAutosaveDaemon();
+        document.getElementById('sync-toolbar')!.hidden = false;
+        paintSync();
+        await window.sync.open(id);
         window.dispatchEvent(new CustomEvent('app:projectOpened', { detail: { id } }));
     } catch (error) {
         projectError.textContent = String(error);
@@ -303,6 +350,7 @@ const dirtyTrackingExtension = EditorView.updateListener.of(update => {
     hasUnsavedChanges = true;
     isRecoveryDirty = true;
     setSaveIndicator('*Unsaved');
+    paintSync();
 });
 
 function startAutosaveDaemon(): void {
@@ -326,6 +374,19 @@ function stopAutosaveDaemon(): void {
     autosaveTimer = undefined;
 }
 
+// Recovery can contain accepted drafts for files that have not been opened yet.
+// Include them in project-wide synchronization before a pull can replace their disk copies.
+async function flushRecoveredFiles(id: string, openFile: string) {
+    if (activeRole === 'VIEWER') return;
+    for (const [relativePath, content] of recoveredBuffers) {
+        if (relativePath === openFile) continue;
+        if (id !== activeProjectId) throw new Error('Project changed during save.');
+        await window.electronAPI.saveFile({projectId: id, relativePath, content});
+        await window.electronAPI.clearRecovery({projectId: id, relativePath});
+        if (id === activeProjectId) recoveredBuffers.delete(relativePath);
+    }
+}
+
 function saveNow(versionLabel?: string): Promise<void> {
     if (!activeEditor || !activeProjectId || !currentUser || activeRole === 'VIEWER') return Promise.resolve();
     const editor = activeEditor;
@@ -339,6 +400,9 @@ function saveNow(versionLabel?: string): Promise<void> {
             await window.electronAPI.saveFile({ ...file, content });
             await window.electronAPI.clearRecovery(file);
             if (versionLabel !== undefined) {
+                if (syncState?.remoteProjectId && syncState.online && !isLocalOnlyMode && !disconnected) {
+                    await flushRecoveredFiles(file.projectId, file.relativePath);
+                }
                 await window.electronAPI.createVersion({ ...file, authorId, content, label: versionLabel });
                 void versionPanel.refresh();
             }
@@ -351,8 +415,9 @@ function saveNow(versionLabel?: string): Promise<void> {
             } else {
                 setSaveIndicator('*Unsaved');
             }
+            if (syncState?.remoteProjectId) void refreshStatus();
         } catch (error) {
-            if (activeEditor === editor) setSaveIndicator('Save failed', '#e74c3c');
+            if (activeEditor === editor) setSaveIndicator(String(error), '#e74c3c');
             throw error;
         }
     };
@@ -371,7 +436,7 @@ async function flushSave(): Promise<void> {
 window.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        if (!event.repeat && !document.querySelector('dialog[open]')) {
+        if (!syncing && !event.repeat && !document.querySelector('dialog[open]')) {
             void saveNow('Manual Save').catch(error => console.error('Manual save failed:', error));
         }
     }
@@ -392,13 +457,16 @@ export function applyAtomicChanges(view: EditorView, edits: AtomicEdit[]): void 
 }
 
 window.EditorView = {
-    saveAll: flushSave,
+    saveAll: async () => {
+        if (syncing) throw new Error('Synchronization in progress. Compile after it finishes.');
+        await flushSave();
+    },
     applyAtomicChanges(edits) {
-        if (!activeEditor || activeRole === 'VIEWER') return;
+        if (!activeEditor || activeRole === 'VIEWER' || syncing) return;
         applyAtomicChanges(activeEditor, edits);
     },
     async open(relativePath: string) {
-        if (!activeProjectId || relativePath === activeFile) return;
+        if (!activeProjectId || relativePath === activeFile || syncing) return;
         const editor = activeEditor;
         const content = recoveredBuffers.get(relativePath)
             ?? await window.electronAPI.readFile({ projectId: activeProjectId, relativePath });
@@ -421,6 +489,137 @@ window.EditorView = {
     }
 };
 
+function editorPermissions() {
+    const locked = activeRole === 'VIEWER' || syncing;
+    return [EditorState.readOnly.of(locked), EditorView.editable.of(!locked)];
+}
+
+const syncMessage = document.getElementById('sync-status')!;
+const pullBtn = document.querySelector<HTMLButtonElement>('#sync-pull')!;
+const pushBtn = document.querySelector<HTMLButtonElement>('#sync-push')!;
+const shareBtn = document.querySelector<HTMLButtonElement>('#sync-share')!;
+function paintSync() {
+    if (!syncState) return;
+    const viewer = activeRole === 'VIEWER';
+    const linked = !!syncState.remoteProjectId;
+    const offline = isLocalOnlyMode || !syncState.online || disconnected;
+    syncMessage.textContent = offline ? 'Offline / Local-Only' : !linked ? 'Local project'
+        : syncing ? 'Synchronizing…' : syncState.conflicts.length ? 'Conflicts · Pull to resolve'
+        : headRev > syncState.baseRev ? 'Remote changes available — Pull'
+        : hasUnsavedChanges || syncState.dirty ? 'Unsynced changes' : 'Synced r' + syncState.baseRev;
+    pullBtn.hidden = pushBtn.hidden = !linked;
+    pullBtn.disabled = !syncState.online || !!isLocalOnlyMode || syncing;
+    pushBtn.disabled = pullBtn.disabled || viewer || !!syncState.conflicts.length;
+    shareBtn.hidden = !linked || activeRole !== 'OWNER';
+    shareBtn.disabled = !!offline || syncing || activeRole !== 'OWNER';
+    document.getElementById('view-only')!.hidden = !viewer;
+}
+
+async function refreshStatus() {
+    const id = activeProjectId;
+    if (!id) return;
+    try {
+        const state = await window.sync.status(id);
+        if (activeProjectId !== id) return;
+        syncState = state;
+        paintSync();
+    } catch (error) { if (activeProjectId === id) syncMessage.textContent = String(error); }
+}
+
+async function runSync(operation: (id: string) => Promise<SyncStatus>, reload: boolean) {
+    const id = activeProjectId;
+    if (!id || syncing) return;
+    if (hasUnsavedChanges && activeRole === 'VIEWER') throw new Error('Copy your unsaved edits before reopening the read-only project.');
+    syncing = true;
+    document.getElementById('version-history-drawer')!.inert = true;
+    activeEditor?.dispatch({ effects: permissions.reconfigure(editorPermissions()) });
+    paintSync();
+    try {
+        await flushSave();
+        await flushRecoveredFiles(id, activeFile);
+        let state = await operation(id);
+        if (id !== activeProjectId) return;
+        if (state.conflicts.length) state = await resolveConflicts(id, state);
+        if (id !== activeProjectId) return;
+        syncState = state;
+        if (reload && !state.conflicts.length) {
+            let file = activeFile;
+            let content;
+            try { content = await window.electronAPI.readFile({projectId: id, relativePath: file}); }
+            catch {
+                file = state.mainFile;
+                content = await window.electronAPI.readFile({projectId: id, relativePath: file});
+            }
+            if (id !== activeProjectId) return;
+            if (file !== activeFile || content !== activeEditor?.state.doc.toString()) {
+                activeFile = file;
+                initEditor(content);
+            }
+            void versionPanel.refresh();
+        }
+    } finally {
+        document.getElementById('version-history-drawer')!.inert = false;
+        if (id === activeProjectId) {
+            syncing = false;
+            activeEditor?.dispatch({ effects: permissions.reconfigure(editorPermissions()) });
+            paintSync();
+        }
+    }
+}
+
+pullBtn.onclick = () => void runSync(window.sync.pull, true).catch(error => { syncMessage.textContent = String(error); });
+pushBtn.onclick = () => void runSync(window.sync.push, false).catch(error => { syncMessage.textContent = String(error); });
+shareBtn.onclick = () => { if (activeProjectId && activeRole === 'OWNER') showSharing(activeProjectId); };
+document.getElementById('sync-projects')!.onclick = async () => {
+    if (syncing || !currentUser) return;
+    if (activeRole === 'VIEWER' && hasUnsavedChanges && !confirm('Discard the unsaved read-only buffer?')) return;
+    try {
+        await flushSave();
+        await window.sync.open(null);
+        resetWorkspace();
+        if (currentUser) enterApp(currentUser);
+    } catch (error) { syncMessage.textContent = String(error); }
+};
+
+window.sync.onEvent(event => {
+    if (event.reason === 'SESSION_INVALIDATED') {
+        resetWorkspace();
+        currentUser = null;
+        userStatus.textContent = 'User: Not Logged In';
+        logoutBtn.style.display = 'none';
+        projectOverlay.style.display = 'none';
+        authOverlay.style.display = 'flex';
+        authError.textContent = 'Session expired. Sign in again.';
+        return;
+    }
+    if (event.projectId !== activeProjectId) return;
+    if (event.reason === 'ACCESS_REVOKED' || event.reason === 'PROJECT_DELETED') {
+        resetWorkspace();
+        if (currentUser) enterApp(currentUser);
+        projectError.textContent = event.reason === 'PROJECT_DELETED' ? 'Project deleted on the server.' : 'Project access revoked.';
+        return;
+    }
+    if (event.type === 'DISCONNECTED' || event.type === 'HELLO') {
+        disconnected = event.type === 'DISCONNECTED';
+        void versionPanel.refresh();
+    }
+    const role = event.reason === 'ROLE_DOWNGRADED' ? 'VIEWER' : event.role;
+    if (role && role !== activeRole) {
+        activeRole = role;
+        if (syncState) syncState.role = role;
+        activeEditor?.dispatch({ effects: permissions.reconfigure(editorPermissions()) });
+        if (userStatus.firstChild?.nodeType === Node.TEXT_NODE) {
+            userStatus.firstChild.textContent = `User: ${currentUser?.username} | Project: ${activeName} | Role: ${role}`;
+        }
+        if (role === 'VIEWER') stopAutosaveDaemon(); else startAutosaveDaemon();
+        document.querySelectorAll<HTMLDialogElement>('.collab-dialog[open]').forEach(d => d.close());
+        void versionPanel.refresh();
+        document.dispatchEvent(new Event('selectionchange'));
+    }
+    headRev = Math.max(headRev, event.headRev ?? event.rev ?? 0);
+    paintSync();
+});
+
 function initEditor(content: string): void {
     activeEditor?.destroy();
     editorContainer.innerHTML = '';
@@ -432,7 +631,7 @@ function initEditor(content: string): void {
             // duplicate StreamParser type identities reported by this TypeScript setup.
             StreamLanguage.define(stex as unknown as StreamParser<unknown>), // LaTeX syntax highlighting
             dirtyTrackingExtension,
-            EditorView.editable.of(activeRole !== 'VIEWER')
+            permissions.of(editorPermissions())
         ],
         parent: editorContainer
     });

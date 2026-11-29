@@ -26,6 +26,7 @@ interface HistoryHooks {
     getContent(): string;
     createMilestone(label: string): Promise<void>;
     restore(content: string, label: string): Promise<void>;
+    serverRestore(id: string, path?: string): Promise<void>;
 }
 
 export class VersionHistoryPanel {
@@ -95,12 +96,13 @@ export class VersionHistoryPanel {
                 const label = document.createElement('strong');
                 label.textContent = version.label;
                 const meta = document.createElement('small');
-                meta.textContent = version.authorId + ' · ' + new Date(version.createdAt).toLocaleString();
+                meta.textContent = (version.number === undefined ? '' : `v${version.number} · r${version.rev} · `) + version.authorId + ' · ' + new Date(version.createdAt).toLocaleString();
                 row.append(label, meta);
-                for (const action of ['Compare', 'Restore'] as const) {
+                for (const action of ['Compare', 'Restore', 'Inspect', 'Restore project'] as const) {
+                    if (version.number === undefined && (action === 'Inspect' || action === 'Restore project')) continue;
                     const button = document.createElement('button');
                     button.textContent = action;
-                    button.disabled = action === 'Restore' && role === 'VIEWER';
+                    button.disabled = action.startsWith('Restore') && role === 'VIEWER';
                     button.onclick = async () => {
                         button.disabled = true;
                         try {
@@ -120,13 +122,51 @@ export class VersionHistoryPanel {
         }
     }
 
-    private async openVersion(version: VersionSummary, action: 'Compare' | 'Restore', revision: number): Promise<void> {
+    private async openVersion(version: VersionSummary, action: 'Compare' | 'Restore' | 'Restore project' | 'Inspect', revision: number): Promise<void> {
         const { projectId, relativePath, role } = this.hooks.getContext();
         if (!projectId || revision !== this.revision) return;
-        const data = { projectId, versionId: version.id };
-        if (action === 'Restore') {
+        const data = { projectId, versionId: version.id, relativePath };
+        if (action === 'Inspect') {
+            const manifest = await window.electronAPI.inspectVersion(data);
+            if (revision !== this.revision) return;
+            const dialog = document.createElement('dialog');
+            dialog.className = 'collab-dialog';
+            const select = document.createElement('select');
+            select.setAttribute('aria-label', 'Version file');
+            for (const file of manifest.files) select.add(new Option(file.path, file.path));
+            select.value = manifest.mainFile;
+            const preview = document.createElement('pre');
+            const load = async () => {
+                const path = select.value;
+                const file = manifest.files.find(f => f.path === path)!;
+                if (file.encoding === 'base64') { preview.textContent = 'Binary file · ' + file.sizeBytes + ' bytes'; return; }
+                try {
+                    const result = await window.electronAPI.getVersion({...data, relativePath: path});
+                    if (select.value === path) preview.textContent = result.content;
+                } catch (error) { preview.textContent = String(error); }
+            };
+            select.onchange = load;
+            const close = document.createElement('button');
+            close.textContent = 'Close';
+            close.onclick = () => dialog.close();
+            dialog.onclose = () => dialog.remove();
+            dialog.append(select, close, preview);
+            document.body.append(dialog);
+            dialog.showModal();
+            await load();
+            return;
+        }
+        if (action === 'Restore' || action === 'Restore project') {
             if (role === 'VIEWER') return;
+            if (version.number !== undefined) {
+                const target = action === 'Restore project' ? 'the entire project' : relativePath;
+                if (window.confirm(`Restore ${target} to server version ${version.number}? Collaborators will see a new revision.`)) {
+                    await this.hooks.serverRestore(version.id, action === 'Restore project' ? undefined : relativePath);
+                }
+                return;
+            }
             const snapshot = await window.electronAPI.restoreVersion(data);
+            if ('server' in snapshot) return;
             if (revision !== this.revision) return;
             if (window.confirm(`Restore "${version.label}" to ${relativePath}? This saves over the current file. You can undo the edit.`)) {
                 await this.hooks.restore(snapshot.content, version.label);

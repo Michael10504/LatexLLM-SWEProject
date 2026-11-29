@@ -8,6 +8,8 @@ export {};
 
 declare global {
     interface Project {
+        remoteProjectId?: string | null;
+        mainFile?: string;
         id: string;
         name: string;
         ownerId: string;
@@ -22,6 +24,7 @@ declare global {
     }
 
     interface Window {
+        sync: import('../shared/sync').SyncApi;
         integration: IntegrationApi;
         editorSelection?: () => { projectId: string | null; file: string; role: string; text: string; document: string };
         electronAPI: VersionApi & {

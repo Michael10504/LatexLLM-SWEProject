@@ -1,4 +1,6 @@
 export interface Project {
+    remoteProjectId?: string | null;
+    mainFile?: string;
     id: string;
     name: string;
     ownerId: string;
