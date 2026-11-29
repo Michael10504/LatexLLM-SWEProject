@@ -18,6 +18,11 @@
     <div id="status-bar">
         <span id="user-status">User: Not Logged In</span>
         <button id="version-history-btn" aria-controls="version-history-drawer" aria-expanded="false" hidden>History</button>
+        <div id="sync-toolbar" hidden>
+            <button id="sync-projects">Projects</button><span id="view-only" hidden>View Only</span>
+            <span id="sync-status" role="status"></span>
+            <button id="sync-pull">Pull</button><button id="sync-push">Push</button><button id="sync-share">Share</button>
+        </div>
         <span id="privacy-controls" style="margin-left: auto;">
             <button type="button" id="local-only-global-badge" aria-label="Local Only mode" disabled>Loading privacy settings…</button>
             <label><input id="local-only" type="checkbox" checked disabled> Local Only</label>
@@ -122,6 +127,8 @@
             <div id="project-list" class="project-list">
                 <!-- Projects will be injected here via TypeScript -->
             </div>
+            <div id="remote-projects"></div>
+            <button id="refresh-projects" type="button">Refresh projects and invitations</button>
 
             <hr style="border-color: #444; margin: 16px 0;">
 

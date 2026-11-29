@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, safeStorage, type IpcMain, type IpcMainInvokeEvent } from 'electron';
 
 import path from 'node:path';
+import WebSocket from 'ws';
 
 import fs from 'node:fs/promises';
 
@@ -8,7 +9,7 @@ import * as syncFs from 'node:fs';
 
 import {
 
-    createWs6, FileSettingsStore, Consent, PdfValidator, exactPageCounter,
+    createWs6, isLoopback, FileSettingsStore, Consent, PdfValidator, exactPageCounter,
 
     type SummarizeOutcome
 
@@ -55,6 +56,7 @@ export function registerIntegration(ipc: IpcMain, options: {
     let cloudProviderLabel = 'Cloud Summarization Service';
 
     let identityRevision = 0;
+    let identityChanged = () => {};
 
     let cloudRevision = 0;
 
@@ -219,6 +221,7 @@ export function registerIntegration(ipc: IpcMain, options: {
             await python.stop();
 
             identityRevision++;
+            identityChanged();
 
             identity = { username: data.username, token: result.data.token };
 
@@ -237,6 +240,7 @@ export function registerIntegration(ipc: IpcMain, options: {
         if (syncFs.existsSync(sessionFile)) syncFs.unlinkSync(sessionFile);
 
         identityRevision++;
+            identityChanged();
 
         await python.stop();
 
@@ -264,6 +268,9 @@ export function registerIntegration(ipc: IpcMain, options: {
 
             // independently checked by the server's session middleware.
 
+            if (identity) return { username: identity.username };
+            identityRevision++;
+            identityChanged();
             identity = { username: saved.username, token: saved.token };
 
             return { username: saved.username };
@@ -277,6 +284,7 @@ export function registerIntegration(ipc: IpcMain, options: {
         if (process.env.LTX_DEV !== '1') throw new Error('Development login is disabled.');
 
         identityRevision++;
+            identityChanged();
 
         identity = { username: 'dev', token: '' }; return { username: 'dev' };
 
@@ -385,7 +393,39 @@ export function registerIntegration(ipc: IpcMain, options: {
 
     });
 
-    return { requireUser, project, stop: () => python.stop() };
+    const online = () => !!identity?.token && !cloud.settings.isLocalOnly();
+    const invalidate = () => {
+        identity = undefined;
+        identityRevision++;
+        identityChanged();
+        syncFs.rmSync(sessionFile, { force: true });
+        void python.stop();
+        options.window()?.webContents.send('sync:event', { projectId: '', type: 'FORCE_DISCONNECT', reason: 'SESSION_INVALIDATED' });
+    };
+    const request = async (route: string, method = 'GET', body?: unknown) => {
+        if (!online()) throw new Error('Offline / Local-Only. Sign in online to synchronize.');
+        const revision = identityRevision;
+        const result = await authRequest(route, body, identity!.token, method);
+        if (revision !== identityRevision || !online()) throw new Error('Session or privacy setting changed.');
+        if (!result.response.ok) {
+            if (result.response.status === 401) invalidate();
+            throw Object.assign(new Error(result.data.code === 'OUTDATED' ? 'Remote changes available. Pull first.' : result.data.message),
+                { status: result.response.status, code: result.data.code });
+        }
+        return result.data;
+    };
+    const socket = (remote: string) => {
+        if (!online()) throw new Error('Offline / Local-Only.');
+        const url = new URL('/events/' + encodeURIComponent(remote), serverBaseUrl);
+        if (url.protocol === 'https:') url.protocol = 'wss:';
+        else if (url.protocol === 'http:' && isLoopback(url.href)) url.protocol = 'ws:';
+        else throw new Error('Secure transport required for collaboration.');
+        return new WebSocket(url, { headers: { Authorization: 'Bearer ' + identity!.token }, handshakeTimeout: 15000 });
+    };
+    return { requireUser, project, online, request, socket, invalidate, handle,
+        onIdentityChange: (callback: () => void) => { identityChanged = callback; },
+        onPrivacyChange: (callback: () => void) => cloud.settings.onChange(callback),
+        stop: () => python.stop() };
 
 }
 

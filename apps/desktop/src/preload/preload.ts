@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { AiRequest, AiEvent, IntegrationApi } from '../shared/integration';
 import type { VersionApi } from '../shared/versions';
+import type { SyncApi, SyncEvent } from '../shared/sync';
 
 const integration: IntegrationApi = {
     auth: {
@@ -35,7 +36,30 @@ const integration: IntegrationApi = {
 };
 contextBridge.exposeInMainWorld('integration', integration);
 
+const sync: SyncApi = {
+    dashboard: () => ipcRenderer.invoke('sync:dashboard'),
+    download: id => ipcRenderer.invoke('sync:download', id),
+    upload: id => ipcRenderer.invoke('sync:upload', id),
+    open: id => ipcRenderer.invoke('sync:open', id),
+    status: id => ipcRenderer.invoke('sync:status', id),
+    pull: id => ipcRenderer.invoke('sync:pull', id),
+    push: id => ipcRenderer.invoke('sync:push', id),
+    resolve: (id, path, choice, content) => ipcRenderer.invoke('sync:resolve', {id, path, choice, content}),
+    sharing: id => ipcRenderer.invoke('sync:sharing', id),
+    invite: (id, username, role) => ipcRenderer.invoke('sync:invite', {id, username, role}),
+    invitation: (id, invitationId, update) => ipcRenderer.invoke('sync:invitation', {id, invitationId, update}),
+    member: (id, username, role) => ipcRenderer.invoke('sync:member', {id, username, role}),
+    respond: (remoteId, invitationId, accept) => ipcRenderer.invoke('sync:respond', {remoteId, invitationId, accept}),
+    onEvent: callback => {
+        const listener = (_: unknown, event: SyncEvent) => callback(event);
+        ipcRenderer.on('sync:event', listener);
+        return () => ipcRenderer.removeListener('sync:event', listener);
+    }
+};
+contextBridge.exposeInMainWorld('sync', sync);
+
 const versions: VersionApi = {
+    inspectVersion: data => ipcRenderer.invoke('versions:inspect', data),
     createVersion: data => ipcRenderer.invoke('versions:create', data),
     listVersions: data => ipcRenderer.invoke('versions:list', data),
     getVersion: data => ipcRenderer.invoke('versions:get', data),
