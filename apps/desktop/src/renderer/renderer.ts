@@ -1,5 +1,6 @@
 import { EditorView, basicSetup } from 'codemirror';
-import { Transaction, type ChangeSpec } from '@codemirror/state';
+import { applyAtomicChanges } from './assistant/atomic';
+export { applyAtomicChanges } from './assistant/atomic';
 import { StreamLanguage, type StreamParser } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { AuthClient, type AuthUser } from './AuthClient';
@@ -11,6 +12,7 @@ let currentUser: AuthUser | null = null;
 let isRegisterMode = false;
 let hasUnsavedChanges = false; // Tracks modified document buffer status for UC-03
 let activeProjectId: string | null = null;
+let sourceRevision = 0;
 let activeEditor: EditorView | null = null;
 let activeRole = 'OWNER';
 let activeFile = 'main.tex'; // file shown in the editor (relative to the project folder)
@@ -148,6 +150,8 @@ logoutBtn?.addEventListener('click', async () => {
     authOverlay.style.display = 'flex';
     activeProjectId = null;
     versionPanel.setProjectOpen(false);
+    sourceRevision++;
+    window.dispatchEvent(new Event('editor:changed'));
     activeEditor?.destroy();
     activeEditor = null;
     editorContainer.innerHTML = '';
@@ -300,6 +304,8 @@ function setSaveIndicator(text: string | null, color = '#f1c40f'): void {
 
 const dirtyTrackingExtension = EditorView.updateListener.of(update => {
     if (!update.docChanged) return;
+    sourceRevision++;
+    window.dispatchEvent(new Event('editor:changed'));
     hasUnsavedChanges = true;
     isRecoveryDirty = true;
     setSaveIndicator('*Unsaved');
@@ -384,12 +390,7 @@ export interface AtomicEdit {
 }
 
 /** All ranges use offsets in the document before this batch. */
-export function applyAtomicChanges(view: EditorView, edits: AtomicEdit[]): void {
-    if (edits.length === 0) return;
 
-    const changes: ChangeSpec = edits.map(({ from, to, insert }) => ({ from, to, insert }));
-    view.dispatch({ changes, annotations: Transaction.userEvent.of('ai.apply') });
-}
 
 window.EditorView = {
     saveAll: flushSave,
@@ -476,6 +477,7 @@ document.getElementById('ping-btn')?.addEventListener('click', async () => {
 
 // Snapshot only the actual CodeMirror selection; never window.getSelection().
 window.editorSelection = () => ({ projectId: activeProjectId, file: activeFile, role: activeRole,
+    from: activeEditor?.state.selection.main.from ?? 0, revision: sourceRevision,
     text: activeEditor ? activeEditor.state.sliceDoc(activeEditor.state.selection.main.from, activeEditor.state.selection.main.to) : '',
     document: activeEditor?.state.doc.toString() ?? '' });
 mountAssistant();

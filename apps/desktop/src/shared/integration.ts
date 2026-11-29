@@ -1,6 +1,6 @@
 export type Role = 'OWNER' | 'EDITOR' | 'VIEWER';
-export type LocalTask = 'notes' | 'outline' | 'clarity' | 'tone' | 'grammar';
-export interface AiRequest { id: string; projectId: string; task: LocalTask; text: string; }
+export type LocalTask = 'notes' | 'outline' | 'clarity' | 'tone' | 'grammar' | 'table' | 'caption' | 'latex';
+export interface AiRequest { id: string; projectId: string; task: LocalTask; text: string; source?: string; }
 export interface AiEvent { id: string; event: 'token' | 'status'; text?: string; status?: string; }
 export interface AiResult { text: string; stub: boolean; }
 export interface AuthUser { username: string; }

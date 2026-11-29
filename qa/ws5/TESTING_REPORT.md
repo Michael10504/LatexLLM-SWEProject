@@ -1,54 +1,45 @@
-# Milestone 2 formal testing report
+# Sprint 2 formal testing report
 
-Status: TEMPLATE. Replace blanks with observed results; never report a stub run as real model evidence.
+Member 5 · 29 November 2026 · Desktop baseline 0f15aac · WS4 runtime 994d3a2
 
-## Scope and environment
+The desktop review flow preserved the source until acceptance. A single Ctrl+Z restored the original document after two changes of different lengths. The quality archive contains 240 local outputs. Independent human scoring, cloud-paper evidence and a live desktop shadow compile remain open.
 
-Record team, date, commit, Windows version, Node/Python versions, reference-machine CPU/RAM/GPU, model revision, quantization, context, GPU layers and whether the run uses a stub or real engine.
+## Execution record
 
-## Requirement traceability and execution record
+| Requirement | Method and expected result | Observed result |
+|---|---|---|
+| FR-04.1–04.2 | Compare words with whitespace preserved. Stage changes at their original offsets, reject one hunk and accept the others in one transaction. | Component test passed using the production review controls, the editor hook and CodeMirror history. The unchanged middle hunk survived. Reject all preserved the original. |
+| FR-04.3–04.4 | Change the document revision after staging and attempt acceptance. | Acceptance disabled and the panel requested a rerun. The apply path also checks SHA-256, project, file and role. |
+| Historical comparison | Compare a saved milestone with unsaved text, close it and inspect the current buffer. | Native Electron test displayed both buffers using the Version History payload and verified single-step restore undo. |
+| NFR-01 | Ten scripted desktop trials, two each for notes, outline, clarity, tone and grammar. Select text by dragging, press the task button, click Accept all, then undo. | All ten passed with the recorded-response worker. Three mouse actions per trial. These are automation results. Participant observations and click counts for Tasks 6–8 are outstanding. |
+| FR-03 and NFR-04 UI | Exercise task selection, 1,000/1,001-word boundary, progress, cancellation, stale chunks, failure and retry. | Twelve panel tests passed. The ten desktop trials also verified that streaming left the buffer intact until acceptance. |
+| Tasks 6–8 | Send a two-row CSV, temperature description and first-error repair through the actual Python worker. | Table preserved Alpha 12 and Beta 15. Local Qwen caption preserved the rise from 20 to 25 degrees. Repair changed the reported textbff typo to textbf. |
+| TR-01.1 | Hold acceptance while validating the candidate. Change the accepted subset and refuse a failed partial compile. | Controlled validation test passed. Production uses the Docker compile service on a temporary project copy. Docker was unavailable on this host. Live full-project validation is pending. |
+| Concurrent project access | Run the existing WS1 suite against its temporary database and HTTP service. | 22/22 passed, including competing pushes, conflict ordering, access revocation and interrupted upload. This verifies the repository-sync collaboration model in the SRS. |
+| NFR-07 harness | Verify workbook creation, fixed case counts, export, incomplete reviews, failures and stub exclusion. | Eleven Python tests passed. The eight-task dry run produced eight labelled stub records. The archive import prepared 240 real historical records with empty reviewer columns and 20 paper slots. |
 
-| Test | Requirement | Steps | Expected | Actual | Status | Evidence |
-| --- | --- | --- | --- | --- | --- | --- |
-| UI-01 | FR-03.1 UI | Inspect task selector | Exactly eight task types | All eight task options appeared in the selector. | PASS — stub UI | |
-| UI-02 | FR-03.1 UI | Select source, run any stub task | Running, streamed preview, completed state | Selected text appeared as input. Simulated output streamed, then the status changed to Completed. | PASS — stub UI | |
-| UI-03 | FR-03.6 UI | Cancel while running | Abort signal, partial output cleared, late output ignored | Cancel displayed Cancelled and cleared the partial output. Backend cancellation and late-output handling were not independently verified in this manual test. | PARTIAL — manual stub test | |
-| UI-04 | FR-04.4 | Compare source before/after success, error and cancel | No source changes, staging cannot be edited | The source remained unchanged after success, failure and cancellation. The suggestion field could not be edited. | PASS — stub UI | |
-| UI-05 | NFR-04 progress | Run task and inspect progress | Indeterminate progress while running, no fake percentage | A progress indicator appeared during execution without a percentage. Real-model speed was not measured. | PASS — progress UI only | |
-| UI-06 | FR-03.2 integration | Run without selecting text | Clear message and no engine call | The message “Please select text first.” appeared. Engine call count was not independently verified in this manual test. | PARTIAL — manual stub test | |
-| UI-07 | FR-03.5 integration | Select 1000 and 1001 words | 1000 accepted, 1001 rejected | A 1,000-word selection started execution. A 1,001-word selection was rejected before execution. | PASS — stub UI | |
-| UI-08 | Failure handling | Simulate model failure | Error state, no partial output, can retry | Simulated failure displayed an error and left the suggestion empty. Retrying after disabling simulated failure succeeded. | PASS — stub UI | |
-| UI-09 | Task 8 UI | Supply log without selection; then empty log | Log route used; missing log rejected | An empty log was rejected. A supplied log was used as input without requiring a text selection and produced simulated output. | PASS — stub UI | |
-| INT-01 | Integration | Replace stub with real IPC/model bridge | Input, streaming, errors and abort cross process boundary | | BLOCKED | |
-| PERF-01 | NFR-04 | At least 20 real reference-machine runs | First token p95 <=3 s, tokens/s median >=20; 150-word rewrite p95 <=15 s | | BLOCKED | |
-| QUAL-01 | NFR-07 | 30 real prompts per task and 20 real papers, two reviewers | >=80% usable with minor edits by both reviewers in EACH group | | NOT RUN | |
+Environment was Windows, Node 26.13 and Python 3.14 for QA tooling. The real caption worker used the existing local model environment and Qwen3-4B Q4_K_M with 14 GPU layers. Its output is a smoke check. WS4's cold and warm timing measurements are recorded separately in its verification report.
 
-Controller tests are supplementary evidence, not proof of browser behavior or IPC cancellation.
-The stub Task 8 demo does not parse the first compiler error or verify repaired LaTeX.
+## Local output quality
 
-## Automated checks
+WS4's provisional AI-assisted review accepted 233 of 240 outputs unchanged. In task order, the counts were 30, 24, 29, 30, 30, 30, 30 and 30 out of 30. Each group reached the 24/30 development threshold. WS4 recorded successful controlled compiles for all 60 tables and captions and all 30 repaired copies. The repair cases cover three typo rules. These results come from the archived WS4 run. [Case archive](https://github.com/Michael10504/LatexLLM-SWEProject/blob/994d3a25d2b5041047b8875714e8878ad24b74f5/local%20ai/APPENDIX_A_240_CASES.jsonl) · [Evaluation method and measurements](https://github.com/Michael10504/LatexLLM-SWEProject/blob/994d3a25d2b5041047b8875714e8878ad24b74f5/local%20ai/FINAL_REQUIREMENTS_AND_RESULTS.md)
 
-Run `npm run build` and `node --test tests/ws5-panel.test.cjs` at the repository root.
-Record the command, commit, actual output and any failures here.
+For formal dual review, record two independent decisions per case and reasons for needed edits. Count minor edits only when meaning is preserved and at most 10% of output words need editing. A group passes with at least 24/30 local outputs or 16/20 summaries rated usable by both reviewers. The paper manifest still needs the selected PDFs, permissions, expected points, actual summaries and reviewer decisions.
 
-## Evaluation protocol
+## Reproduction
 
-Use permitted inputs kept separate from training data. Define expected checks before looking at model output.
-Store case inputs, outputs and evidence locally in an agreed test-data location. Ask each reviewer to rate independently.
-Allowed ratings: `usable` (no material edit), `minor_edits` (small corrections only), `unusable` (substantial correction, wrong facts, unsafe LaTeX changes or failed output).
-An example passes only when BOTH reviewers choose usable/minor_edits. A disagreement is not a pass.
-Calculate each task and summary group separately. Incomplete cases remain incomplete; stub rows do not count.
-Use a fixed policy for execution failures and document it; do not quietly omit failures from the case set.
-The CSV helper checks record completeness and arithmetic, not correctness of evidence.
+From the workspace root, install the locked dependencies and build the desktop app with its workspace dependencies. Run the checks below. The Electron test requires its native SQLite binary. The live compile gate requires the team's Docker image. The real model can be located through LOCAL_AI_MODEL_DIR.
 
-## Defects and limitations
+~~~text
+npm run build
+npm run test -w @latexllm/ai-panel
+node --test apps/desktop/tests/diff-review.test.cjs
+node --test tests/desktop/version-history.test.cjs
+npm run test -w @latexllm/server -- sprint2.collaboration.test.ts
+python -B -m unittest discover -s qa/ws5
+python qa/ws5/run_evaluation.py --output .cache/ws5/new-run
+python qa/ws5/import_appendix.py PATH_TO_APPENDIX_JSONL .cache/ws5/new-review
+python qa/ws5/evaluate.py summary .cache/ws5/new-review/reviews.csv
+~~~
 
-| ID | Trigger | Expected | Actual | Severity | Owner | State | Retest evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | | |
-
-Known starter limitations: real editor/model bridge pending; cancellation tested only against stub/controlled engines; no accept/reject or diff application; real NFR quality and speed measurements pending.
-
-## Results and conclusion
-
-Summarize actual passed/failed/blocked counts, unresolved defects and what has/has not been demonstrated. Do not replace pending measurements with estimates.
+Use a fresh output directory for each run. For the outstanding Docker gate, open a project with the sandbox running, generate a table and caption in valid insertion contexts, then compile a file containing a known typo and request its repair. Record the validator verdict, applied hunk set, resulting build, and the original buffer after one undo. Repeat with a deliberately invalid candidate and confirm that acceptance stays disabled.

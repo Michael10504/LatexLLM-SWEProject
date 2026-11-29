@@ -54,10 +54,8 @@
         <aside id="ai-panel" aria-label="AI assistance">
             <h2>AI assistance</h2>
             <p id="ai-mode"></p>
-            <label for="ai-task">Local task</label>
-            <select id="ai-task"></select>
+            <div id="ai-tasks" role="group" aria-label="Run a local task"></div>
             <p id="selection-status" aria-live="polite">Select text in the editor.</p>
-            <button id="ai-run" type="button">Run locally</button>
             <button id="ai-cancel" type="button" hidden>Cancel</button>
             <progress id="ai-progress" hidden aria-label="Local generation"></progress>
             <p id="ai-status" role="status" aria-live="polite">Ready.</p>
@@ -65,6 +63,7 @@
             <textarea id="ai-original" readonly></textarea>
             <label for="ai-output">Suggestion — document unchanged</label>
             <textarea id="ai-output" readonly></textarea>
+            <section id="ai-review" aria-label="Review suggested changes"></section>
             <hr>
             <h3>Paper summary</h3>
             <p>A separate cloud request, requiring sign-in and consent for every attempt.</p>
