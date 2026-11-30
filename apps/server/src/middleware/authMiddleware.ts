@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { sessionStore } from '../repositories/SessionStore';
+import { projectEvents } from '../sync/ProjectEvents';
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -36,6 +37,7 @@ export async function requireAuth(
     const now = new Date();
     if (sessionStore.isExpired(session, now)) {
       await sessionStore.invalidate(token);
+      projectEvents.sessionInvalidated(token);
       res.status(401).json({ error: 'Session expired after 8 hours of inactivity.' });
       return;
     }

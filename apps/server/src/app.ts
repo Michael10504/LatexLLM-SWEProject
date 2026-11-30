@@ -6,6 +6,7 @@ import { httpLogger } from './config/logger';
 import { authController } from './controllers/AuthController';
 import { repositoryController } from './controllers/RepositoryController';
 import { summarizationController } from './controllers/SummarizationController';
+import { collaborationController } from './controllers/CollaborationController';
 import { requireAuth, AuthenticatedRequest } from './middleware/authMiddleware';
 
 import { publicSettings, saveSettings, deleteSettings } from './repositories/AccountCloudSettings';
@@ -19,7 +20,14 @@ const uploadMemory = multer({
 });
 
 app.use(cors());
-app.use(express.json({ limit: '25mb' }));
+// Push and project import carry whole files (base64 for binaries; a 100 MB project
+// is ~137 MB encoded). Their bodies are parsed only AFTER authentication, with the
+// larger limit; every other route uses the normal 25 MB parser.
+const normalJson = express.json({ limit: '25mb' });
+const largeJson = express.json({ limit: '140mb' });
+const isLargeBodyRoute = (req: express.Request) =>
+  req.method === 'POST' && (req.path === '/projects' || /^\/projects\/[^/]+\/push$/.test(req.path));
+app.use((req, res, next) => (isLargeBodyRoute(req) ? next() : normalJson(req, res, next)));
 app.use(httpLogger);
 
 app.get('/health', (_req, res) => {
@@ -49,7 +57,7 @@ app.post('/account/cloud/delete', requireAuth, async (req: AuthenticatedRequest,
 app.get('/projects', requireAuth, (req: AuthenticatedRequest, res) =>
   repositoryController.listProjects(req, res)
 );
-app.post('/projects', requireAuth, (req: AuthenticatedRequest, res) =>
+app.post('/projects', requireAuth, largeJson, (req: AuthenticatedRequest, res) =>
   repositoryController.createProject(req, res)
 );
 app.put('/projects/:id/files', requireAuth, (req: AuthenticatedRequest, res) =>
@@ -58,6 +66,32 @@ app.put('/projects/:id/files', requireAuth, (req: AuthenticatedRequest, res) =>
 app.delete('/projects/:id', requireAuth, (req: AuthenticatedRequest, res) =>
   repositoryController.deleteProject(req, res)
 );
+
+// 2b. Sprint 2 (WS-1): repository synchronization, no real-time co-editing
+// (UC-25 Download, UC-26 Pull, UC-27 Push; FR-10.1, FR-10.4, FR-10.5)
+const c = collaborationController;
+app.get('/projects/:id/snapshot', requireAuth, c.snapshot);
+app.get('/projects/:id/head', requireAuth, c.head);
+app.get('/projects/:id/changes', requireAuth, c.changes);
+app.post('/projects/:id/push', requireAuth, largeJson, c.push);
+app.get('/projects/:id/revisions', requireAuth, c.revisions);
+app.get('/projects/:id/files', requireAuth, c.listFiles);
+app.get('/projects/:id/files/:fileId', requireAuth, c.readFile);
+
+// Version history (FR-08.2, FR-08.5)
+app.post('/projects/:id/versions', requireAuth, c.createVersion);
+app.get('/projects/:id/versions', requireAuth, c.listVersions);
+app.get('/projects/:id/versions/:vId', requireAuth, c.getVersion);
+app.post('/projects/:id/versions/:vId/restore', requireAuth, c.restoreVersion);
+
+// Invitations and collaborator roles (FR-09.1, FR-09.2, FR-09.5, FR-09.6)
+app.post('/projects/:id/invite', requireAuth, c.invite);
+app.get('/projects/:id/invitations', requireAuth, c.listProjectInvitations);
+app.patch('/projects/:id/invitations/:invId', requireAuth, c.respondToInvitation);
+app.get('/invitations', requireAuth, c.listMyInvitations);
+app.get('/projects/:id/members', requireAuth, c.listMembers);
+app.put('/projects/:id/members/:userId', requireAuth, c.changeRole);
+app.delete('/projects/:id/members/:userId', requireAuth, c.removeMember);
 
 // 3. Stateless Cloud PDF Summarization Relay (IF-07: FR-05.1, FR-05.4, FR-05.6, FR-05.8)
 app.post(
@@ -72,5 +106,11 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
     res.status(400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'PDF exceeds the maximum allowed size of 20 MB.' : 'Invalid PDF upload.' });
     return;
   }
+  // JSON body errors. A body cut off by a lost connection never reaches a
+  // handler, so nothing is applied (FR-10.6); there is no one left to answer.
+  const type = (error as { type?: string } | null)?.type;
+  if (type === 'request.aborted' || res.destroyed) return;
+  if (type === 'entity.too.large') { res.status(413).json({ error: 'Request body is too large.' }); return; }
+  if (type === 'entity.parse.failed') { res.status(400).json({ error: 'Request body is not valid JSON.' }); return; }
   res.status(500).json({ error: 'The request could not be completed.' });
 });

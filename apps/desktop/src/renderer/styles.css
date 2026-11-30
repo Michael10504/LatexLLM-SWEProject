@@ -88,6 +88,18 @@ body {
     margin-left: auto;
 }
 
+#sync-toolbar, .collab-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#sync-toolbar { margin-left: 10px; }
+#view-only { font-weight: bold; }
+#project-overlay .auth-card { max-height: 90vh; overflow: auto; }
+.collab-row { margin: 8px 0; }
+.collab-dialog { margin: auto; padding: 18px; width: min(820px, 94vw); max-height: 86vh; overflow: auto; }
+.collab-dialog::backdrop { background: #0009; }
+.collab-dialog pre, .collab-dialog textarea { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; }
+.collab-dialog textarea { width: 100%; min-height: 8em; }
+.conflict-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.conflict-sides pre { max-height: 28vh; overflow: auto; min-width: 0; }
+
 /* Optional: <span class="status-dot" data-state="ok|error|busy"></span> */
 .status-dot {
     display: inline-block;

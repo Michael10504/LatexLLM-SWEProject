@@ -1,10 +1,12 @@
 import { app, BrowserWindow, ipcMain, session } from 'electron';
 import * as path from 'path';
 import { FileStore } from './FileStore';
+import { checkRecovery, clearRecovery, writeRecovery } from './recoveryService';
 import { ProjectRepository } from './ProjectRepository';
 import { registerWs3 } from './ws3';
 import { registerIntegration } from './integration';
 import { randomUUID } from 'node:crypto';
+import { registerCollaboration } from './collaboration';
 
 let fileStore: FileStore;
 let projectRepo: ProjectRepository;
@@ -45,7 +47,9 @@ app.whenReady().then(() => {
     projectRepo = new ProjectRepository(path.join(userDataPath, 'app_metadata.db'));
     const integration = registerIntegration(ipcMain, { userData: userDataPath,
         root: path.resolve(__dirname, '../../../..'), projects: projectRepo, window: () => window });
-    app.on('before-quit', () => { void integration.stop(); });
+    const stopEvents = registerCollaboration(integration, projectRepo, fileStore, event => window?.webContents.send('sync:event', event));
+    app.on('before-quit', () => { stopEvents(); void integration.stop(); });
+    app.on('browser-window-created', (_, created) => created.once('closed', stopEvents));
 
     // Ping Test Handler
     ipcMain.handle('ping-main', () => 'Pong from the Main Process!');
@@ -77,15 +81,28 @@ app.whenReady().then(() => {
     });
 
     ipcMain.handle('save-file', (_event, { projectId, relativePath, content }) => {
-        integration.project(projectId, true);
+        const project = integration.project(projectId, true);
         if (typeof content !== 'string') throw new Error('Invalid document content.');
-        fileStore.saveFile(projectId, relativePath, content);
+        fileStore.saveFile(projectId, relativePath, content, project.mainFile);
         return { success: true };
     });
 
+    ipcMain.handle('recovery:write', (_event, { projectId, relativePath, content }) => {
+        integration.project(projectId, true);
+        return writeRecovery(fileStore.getProjectPath(projectId), relativePath, content);
+    });
+    ipcMain.handle('recovery:check', (_event, { projectId }) => {
+        integration.project(projectId, true);
+        return checkRecovery(fileStore.getProjectPath(projectId));
+    });
+    ipcMain.handle('recovery:clear', (_event, { projectId, relativePath }) => {
+        integration.project(projectId, true);
+        return clearRecovery(fileStore.getProjectPath(projectId), relativePath);
+    });
+
     ipcMain.handle('get-storage-stats', (_event, { projectId }) => {
-        integration.project(projectId);
-        return fileStore.calculateStats(projectId);
+        const project = integration.project(projectId);
+        return fileStore.calculateStats(projectId, project.mainFile);
     });
 
     // WS-3: sandboxed compilation + PDF preview (IF-03). The renderer only sends a project id;

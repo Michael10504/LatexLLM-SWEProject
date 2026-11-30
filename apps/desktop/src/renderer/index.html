@@ -10,19 +10,44 @@
     <link rel="stylesheet" href="./ws3.css">
     <link rel="stylesheet" href="./ai-panel.css">
     <link rel="stylesheet" href="./assistant.css">
+    <link rel="stylesheet" href="./versionHistory.css">
 
 </head>
 
 <body>
     <div id="status-bar">
         <span id="user-status">User: Not Logged In</span>
+        <button id="version-history-btn" aria-controls="version-history-drawer" aria-expanded="false" hidden>History</button>
+        <div id="sync-toolbar" hidden>
+            <button id="sync-projects">Projects</button><span id="view-only" hidden>View Only</span>
+            <span id="sync-status" role="status"></span>
+            <button id="sync-pull">Pull</button><button id="sync-push">Push</button><button id="sync-share">Share</button>
+        </div>
         <span id="privacy-controls" style="margin-left: auto;">
+            <button type="button" id="local-only-global-badge" aria-label="Local Only mode" disabled>Loading privacy settings…</button>
             <label><input id="local-only" type="checkbox" checked disabled> Local Only</label>
             <span id="privacy-status" role="status">Loading privacy settings…</span>
             <button id="logout-btn"
                 style="display: none; padding: 4px 12px; background: #c53030; color: white; border: none; border-radius: 3px; cursor: pointer;">Logout</button>
         </span>
     </div>
+
+    <aside id="version-history-drawer" aria-labelledby="history-title" hidden>
+        <header><h2 id="history-title">Version History</h2><button type="button" aria-label="Close version history">Close</button></header>
+        <form>
+            <label for="milestone-label">Milestone label</label>
+            <div><input id="milestone-label" placeholder="e.g. Draft 1"><button type="submit">Save milestone</button></div>
+        </form>
+        <p role="status"></p>
+        <ol></ol>
+    </aside>
+    <dialog id="version-compare-modal" aria-labelledby="version-compare-title">
+        <header><h2 id="version-compare-title"></h2><form method="dialog"><button>Close</button></form></header>
+        <div class="version-panes">
+            <section><h3></h3><pre></pre></section>
+            <section><h3></h3><pre></pre></section>
+        </div>
+    </dialog>
 
     <!-- Workspace Container -->
     <div class="workspace">
@@ -102,6 +127,8 @@
             <div id="project-list" class="project-list">
                 <!-- Projects will be injected here via TypeScript -->
             </div>
+            <div id="remote-projects"></div>
+            <button id="refresh-projects" type="button">Refresh projects and invitations</button>
 
             <hr style="border-color: #444; margin: 16px 0;">
 
