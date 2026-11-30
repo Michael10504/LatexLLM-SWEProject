@@ -95,7 +95,7 @@ export async function publicSettings(username: string) {
 
     const row = await prisma.cloudCredential.findUnique({ where: { username } });
 
-    return { configured: !!row, provider: row?.provider || 'gemini', endpoint: row?.endpoint || '', model: row?.model || 'gemini-3.8-flash', serverConfigured: !!(process.env.CLOUD_SUMMARY_ENDPOINT && process.env.CLOUD_SUMMARY_API_KEY), demo: process.env.CLOUD_SUMMARY_STUB === '1' };
+    return { configured: !!row, provider: row?.provider || 'gemini', endpoint: row?.endpoint || '', model: row?.model || 'gemini-3.5-flash-lite', serverConfigured: !!(process.env.CLOUD_SUMMARY_ENDPOINT && process.env.CLOUD_SUMMARY_API_KEY), demo: process.env.CLOUD_SUMMARY_STUB === '1' };
 
 }
 

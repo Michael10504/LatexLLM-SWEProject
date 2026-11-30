@@ -72,7 +72,7 @@ reconciliation; see the root README for install, run and test commands.
 ## Account API settings and demo diagnostics follow-up (31 October 2026)
 
 - Added authenticated account settings endpoints and a password-field form for
-  Gemini (default gemini-3.8-flash) or a custom HTTPS PDF relay. Keys are never
+  Gemini (default gemini-3.5-flash-liteh) or a custom HTTPS PDF relay. Keys are never
   returned by the settings API; settings updates do not contact the provider.
 - AES-256-GCM ciphertext is persisted in the account database. An injected
   CREDENTIAL_MASTER_SECRET or ignored per-database random master-key file permits
