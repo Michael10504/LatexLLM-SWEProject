@@ -69,6 +69,22 @@ describe('snapshotProject', () => {
     expect(listing(dest)).toEqual(['main.tex']);
   });
 
+  it('skips the editor folders that WS1/WS2 keep inside <projectDir> (.recovery, .versions, .sync) and leaves them untouched', () => {
+    write('main.tex', 'doc');
+    write('.recovery/manifest.json', '{}');
+    write('.recovery/abc.bak', 'crash copy');
+    write('.versions/index.json', '[]');
+    write('.versions/v1.tex', 'old version with \\undefinedcommand');
+    write('.sync/state.json', '{}');
+    const r = snapshotProject(src, dest);
+    expect(listing(dest)).toEqual(['main.tex']);
+    expect(r).toEqual({ files: 1, bytes: 3 });
+    // The snapshot only reads the project folder: the editor's own folders are still there, unchanged.
+    expect(fs.readFileSync(path.join(src, '.versions/v1.tex'), 'utf8')).toBe('old version with \\undefinedcommand');
+    expect(fs.readFileSync(path.join(src, '.recovery/abc.bak'), 'utf8')).toBe('crash copy');
+    expect(fs.existsSync(path.join(src, '.sync/state.json'))).toBe(true);
+  });
+
   it('skips symlinks, so a link in the project can never pull a host file into the sandbox', () => {
     write('main.tex');
     fs.writeFileSync(path.join(tmp, 'secret.txt'), 'host secret');
