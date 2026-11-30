@@ -51,6 +51,9 @@ contextBridge.exposeInMainWorld('ws3', {
     cancel: (projectId: string) => ipcRenderer.invoke('ws3:cancel', projectId),
     getLatestLog: (projectId: string) => ipcRenderer.invoke('ws3:getLatestLog', projectId),
     getPdf: (projectId: string) => ipcRenderer.invoke('ws3:getPdf', projectId),
+    getFirstError: (projectId: string) => ipcRenderer.invoke('ws3:getFirstError', projectId),
+    validatePatch: (projectId: string, targetFile: string, patchedContent: string) => ipcRenderer.invoke('ws3:validatePatch', projectId, targetFile, patchedContent),
+    cancelValidation: (projectId: string) => ipcRenderer.invoke('ws3:cancelValidation', projectId),
     resolveLogClick: (projectId: string, entry: unknown) => ipcRenderer.invoke('ws3:resolveLogClick', projectId, entry),
     info: () => ipcRenderer.invoke('ws3:info'),
     projectOpened: (projectId: string) => ipcRenderer.send('ws3:projectOpened', projectId)

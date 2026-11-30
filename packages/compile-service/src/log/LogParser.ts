@@ -16,6 +16,8 @@ const OPEN_FILE = /^(?:\.{1,2}\/|\/|[A-Za-z]:[\\/])?[^\s(){}[\]"]*\.[A-Za-z0-9]+
 /** Turn a path from the log into a project-relative path, or undefined if it is not a project file. */
 export function toProjectPath(raw: string): string | undefined {
   let p = raw.trim().replace(/\\/g, '/');
+  // Inside the sandbox the project snapshot lives at /jobs/<jobId>/ (earlier builds used /work/).
+  p = p.replace(/^\/jobs\/[a-z0-9-]+\//, '');
   if (p.startsWith('/work/')) p = p.slice('/work/'.length);
   while (p.startsWith('./')) p = p.slice(2);
   if (!p || p.startsWith('/') || p.startsWith('../') || /^[A-Za-z]:\//.test(p)) return undefined;

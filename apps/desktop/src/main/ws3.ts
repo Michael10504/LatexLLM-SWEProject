@@ -24,9 +24,10 @@ export interface Ws3Options {
 export function registerWs3(ipcMain: IpcMain, opts: Ws3Options): void {
     const useStub = process.env.LTX_STUB_COMPILE === '1';
     const runner = useStub ? undefined : new SandboxRunner();
-    const service: CompileBackend = runner
+    const impl = runner
         ? new DockerCompileService({ cacheDir: opts.cacheDir, sandbox: runner })
         : new StubCompileService();
+    const service: CompileBackend = impl;
 
     // B5: remove containers left over from a crash. Runs in the background so the window opens at once
     // (Docker can take a while to answer while it starts); compiles wait for it. Never throws.
@@ -35,7 +36,11 @@ export function registerWs3(ipcMain: IpcMain, opts: Ws3Options): void {
         compile: async (p) => { await orphansCleaned; return service.compile(p); },
         cancel: (id) => service.cancel(id),
         getLatestLog: (p) => service.getLatestLog(p),
-        getLastGoodPdf: service.getLastGoodPdf?.bind(service)
+        getLastGoodPdf: service.getLastGoodPdf?.bind(service),
+        getFirstError: (p) => impl.getFirstError(p),
+        // TR-01.1 (Tasks 6-8): silent shadow compile before Accept. Waits for the orphan cleanup like a real compile.
+        validateProposedPatch: async (p, file, content) => { await orphansCleaned; return impl.validateProposedPatch(p, file, content); },
+        cancelValidation: (id) => impl.cancelValidation(id)
     };
 
     registerCompileIpc(ipcMain, backend, opts.resolveProject);

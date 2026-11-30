@@ -53,7 +53,7 @@ interface InspectJson {
 
 export function evaluateContainer(inspect: InspectJson, probes: ProbeResults, cfg: SandboxConfig = DEFAULT_SANDBOX_CONFIG): CheckItem[] {
   const hc = inspect.HostConfig ?? {};
-  const work = (inspect.Mounts ?? []).find((m) => m.Destination === '/work');
+  const work = (inspect.Mounts ?? []).find((m) => m.Destination === '/jobs');
   const tmpfs = hc.Tmpfs ?? {};
   const [labelKey, labelValue] = cfg.label.split('=');
   const items: CheckItem[] = [];
@@ -72,7 +72,9 @@ export function evaluateContainer(inspect: InspectJson, probes: ProbeResults, cf
   add('privileged', 'NFR-08', 'Not privileged', 'false', hc.Privileged ?? false, hc.Privileged !== true);
   add('user', 'NFR-08', 'Runs as non-root', cfg.user, inspect.Config?.User, inspect.Config?.User === cfg.user);
   add('uid-probe', 'NFR-08', 'Process uid inside the container', cfg.user.split(':')[0], probes.uid.trim(), probes.uid.trim() === cfg.user.split(':')[0]);
-  add('work-ro', 'FR-02.4', 'Project mounted read-only at /work', 'bind, RW=false', work ? `${work.Type}, RW=${work.RW}` : '(no /work mount)', !!work && work.RW === false);
+  add('jobs-ro', 'FR-02.4', 'Job snapshots mounted read-only at /jobs (the live project folder is not mounted)', 'bind, RW=false', work ? `${work.Type}, RW=${work.RW}` : '(no /jobs mount)', !!work && work.RW === false);
+  const mounts = (inspect.Mounts ?? []).filter((m) => m.Type === 'bind');
+  add('only-jobs-mount', 'FR-02.4', 'Only bind mount is /jobs (no other host folder reachable)', '/jobs', mounts.map((m) => m.Destination).join(',') || '(none)', mounts.length === 1 && mounts[0].Destination === '/jobs');
   const build = tmpfs['/build'] ?? '';
   add('build-tmpfs', 'FR-02.4', '/build is a 500 MB tmpfs', `size=${cfg.buildTmpfs}`, build || '(none)', new RegExp(`(^|,)size=${cfg.buildTmpfs}(,|$)`).test(build));
   const tmp = tmpfs['/tmp'] ?? '';

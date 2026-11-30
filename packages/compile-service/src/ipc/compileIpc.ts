@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
-import type { CompileResult, LogEntry, Project } from '../types';
+import type { CompileErrorContext, CompileResult, LogEntry, PatchValidationResult, Project } from '../types';
+import { invalidRequest } from '../compile/patchValidation';
 import { LogClickTarget, resolveLogClick } from '../ui/logNavigation';
 
 /**
@@ -21,6 +22,9 @@ export const WS3_CHANNELS = {
   getLatestLog: 'ws3:getLatestLog',
   getPdf: 'ws3:getPdf',
   resolveLogClick: 'ws3:resolveLogClick',
+  getFirstError: 'ws3:getFirstError',
+  validatePatch: 'ws3:validatePatch',
+  cancelValidation: 'ws3:cancelValidation',
 } as const;
 
 /** The subset of Electron's ipcMain this module uses. */
@@ -41,6 +45,11 @@ export interface CompileBackend {
   getLatestLog(project: Project): LogEntry[];
   /** Optional: DockerCompileService has it; the stub does not. */
   getLastGoodPdf?(projectId: string): string | undefined;
+  /** FR-03.3 / UC-13 (Task 8). Optional so older backends keep working; the IPC answers null without it. */
+  getFirstError?(projectId: string): CompileErrorContext | null;
+  /** TR-01.1. Optional so older backends keep working; the IPC then answers SANDBOX_UNAVAILABLE (Accept stays locked). */
+  validateProposedPatch?(project: Project, targetFile: string, patchedContent: string): Promise<PatchValidationResult>;
+  cancelValidation?(projectId: string): Promise<void>;
 }
 
 /** Result sent to the renderer: no host paths, just whether a PDF can be fetched with getPdf. */
@@ -60,6 +69,11 @@ export interface Ws3Api {
   getPdf(projectId: string): Promise<Uint8Array | null>;
   /** Where a click on a log entry should go (Step 9): open file + line, file not found, or nothing. */
   resolveLogClick(projectId: string, entry: LogEntry): Promise<LogClickTarget>;
+  /** First error of the latest build + ±5 source lines, or null when there is none (Task 8, UC-13). */
+  getFirstError(projectId: string): Promise<CompileErrorContext | null>;
+  /** TR-01.1: test-compile the full new text of a file in a throw-away sandbox job before Accept. Never touches the project. */
+  validatePatch(projectId: string, targetFile: string, patchedContent: string): Promise<PatchValidationResult>;
+  cancelValidation(projectId: string): Promise<void>;
 }
 
 export type ProjectResolver = (projectId: string) => Project | undefined;
@@ -106,6 +120,18 @@ export function registerCompileIpc(ipcMain: IpcMainLike, backend: CompileBackend
     return resolveLogClick({ level: 'ERROR', message: '', file: e.file, line: typeof e.line === 'number' ? e.line : undefined }, p.rootDir);
   });
 
+  ipcMain.handle(WS3_CHANNELS.getFirstError, async (_e, id) => backend.getFirstError?.(project(id).id) ?? null);
+
+  ipcMain.handle(WS3_CHANNELS.validatePatch, async (_e, id, targetFile, content) => {
+    const p = project(id);
+    if (typeof targetFile !== 'string' || typeof content !== 'string') return invalidRequest('targetFile and patchedContent must be strings.');
+    if (!backend.validateProposedPatch) {
+      return { status: 'SANDBOX_UNAVAILABLE', compilesCleanly: false, errors: [{ level: 'ERROR', message: 'This build has no patch validation.' }], newErrors: [], durationMs: 0 } satisfies PatchValidationResult;
+    }
+    return backend.validateProposedPatch(p, targetFile, content);
+  });
+  ipcMain.handle(WS3_CHANNELS.cancelValidation, async (_e, id) => backend.cancelValidation?.(checkId(id)));
+
   return () => Object.values(WS3_CHANNELS).forEach((c) => ipcMain.removeHandler(c));
 }
 
@@ -117,5 +143,8 @@ export function createCompileApi(ipcRenderer: IpcRendererLike): Ws3Api {
     getLatestLog: (projectId) => ipcRenderer.invoke(WS3_CHANNELS.getLatestLog, projectId) as Promise<LogEntry[]>,
     getPdf: (projectId) => ipcRenderer.invoke(WS3_CHANNELS.getPdf, projectId) as Promise<Uint8Array | null>,
     resolveLogClick: (projectId, entry) => ipcRenderer.invoke(WS3_CHANNELS.resolveLogClick, projectId, entry) as Promise<LogClickTarget>,
+    getFirstError: (projectId) => ipcRenderer.invoke(WS3_CHANNELS.getFirstError, projectId) as Promise<CompileErrorContext | null>,
+    validatePatch: (projectId, targetFile, patchedContent) => ipcRenderer.invoke(WS3_CHANNELS.validatePatch, projectId, targetFile, patchedContent) as Promise<PatchValidationResult>,
+    cancelValidation: (projectId) => ipcRenderer.invoke(WS3_CHANNELS.cancelValidation, projectId) as Promise<void>,
   };
 }
