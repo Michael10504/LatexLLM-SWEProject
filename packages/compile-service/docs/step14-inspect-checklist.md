@@ -1,6 +1,6 @@
 # WS-3 Step 14: Sandbox inspect checklist
 
-- **Date:** 2026-11-29
+- **Date:** 2026-11-30
 - **Machine:** Windows_NT 10.0.26200, AMD Ryzen 5 5500U with Radeon Graphics          (12 threads), 6 GB RAM
 - **Docker Engine:** 29.9.2
 - **Container:** `ltx-checklist-ff744cd0` started by `SandboxRunner.ensureRunning` (the fixed command)
