@@ -31,7 +31,7 @@ export class SummarizationController {
 
   public static readonly MAX_PDF_BYTES = 20 * 1024 * 1024; // 20 MB (FR-05.1)
 
-  public static readonly TIMEOUT_MS = 5 * 60 * 1000;           // 5 minutes (FR-05.6)
+  public static readonly TIMEOUT_MS = 60 * 1000;               // 60 seconds (FR-05.6)
 
 
 
@@ -280,7 +280,7 @@ export class SummarizationController {
 
 
 
-      // 3. Stream/relay buffer to cloud provider with 5-minute timeout (FR-05.4, FR-05.6, FR-05.8)
+      // 3. Stream/relay buffer to cloud provider with 60-second timeout (FR-05.4, FR-05.6, FR-05.8)
 
       const summary = account && process.env.CLOUD_SUMMARY_STUB !== '1'
 
@@ -324,7 +324,7 @@ export class SummarizationController {
 
         res.status(504).json({
 
-          error: 'Cloud summarization service timed out after 5 minutes.',
+          error: 'Cloud summarization service timed out after 60 seconds.',
 
           retryable: true
 

@@ -74,4 +74,6 @@ the root README for installation and usage.
 
 Cloud timeout revision (31 October 2026, explicit user request): per-attempt cloud summarization timeout increased from 60 seconds to 300 seconds on both desktop gateway and server provider requests. Original SRS copies remain preserved; this paragraph records the runtime requirement change. Retry still requires fresh consent, and Local Only still aborts in-flight external work.
 
+Sprint 3 timeout restoration (1 December 2026, WS-6): with the default model changed to gemini-3.5-flash-lite, measured summaries took 3.0–10.9 s, so the per-attempt cloud summarization timeout is back to the SRS value of 60 seconds on both the desktop adapter and the server provider request. This supersedes the 300-second revision above.
+
 Sprint 2 server collaboration (WS-1, revised 28 November 2026): the server now holds a central copy with numbered revisions (download, pull, revision-checked push; UC-25 to UC-27), version history with transactional restore, invitations/roles, and a notification-only WebSocket (/events) for FORCE_DISCONNECT, ROLE_UPDATED and new-revision notices. There is no real-time co-editing (SRS FR-09.5); the member-deliverables guide's y-websocket/CRDT item is met by the sync model instead. The desktop client is not yet connected. See docs/sprint2/WS1-backend-collaboration.md.

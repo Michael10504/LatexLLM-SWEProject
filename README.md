@@ -247,6 +247,6 @@ between tasks to reuse the model; cancelling terminates the worker and forces
 reload on the next task. Missing Gemini settings open the account settings form
 before selecting a PDF.
 
-Cloud summarization allows up to five minutes (300 seconds) per attempt on both
+Cloud summarization allows up to 60 seconds per attempt on both
 the desktop gateway and server provider request. Local Only still aborts active
 cloud operations. This does not change the separate 60-second LaTeX compile limit.

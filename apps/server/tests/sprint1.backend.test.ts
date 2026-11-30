@@ -413,8 +413,8 @@ describe('Milestone 2 - Sprint 1 Formal Backend Test Suite (WS-1: Member 1)', ()
         .attach('pdf', validPdfBuffer, 'timeout_paper.pdf');
 
       expect(timeoutRes.status).toBe(504);
-      expect(SummarizationController.TIMEOUT_MS).toBe(300_000);
-      expect(timeoutRes.body.error).toContain('5 minutes');
+      expect(SummarizationController.TIMEOUT_MS).toBe(60_000);
+      expect(timeoutRes.body.error).toContain('60 seconds');
       expect(timeoutRes.body.retryable).toBe(true);
     });
 

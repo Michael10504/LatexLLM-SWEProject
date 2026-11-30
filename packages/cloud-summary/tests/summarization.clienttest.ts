@@ -196,16 +196,16 @@ describe('FR-05.6 errors and timeouts offer Retry', () => {
     expect(h.feedback.errors[0].retry).toBe(true);
   });
 
-  it('client-side five-minute limit: no answer -> timeout error with Retry', async () => {
+  it('client-side 60-second limit: no answer -> timeout error with Retry', async () => {
     const h = harness({ responses: ['hang'], retry: [false], timeoutMs: 40 });
     const outcome = await h.service.summarize(makePdf(1));
     expect(outcome.status).toBe('failed');
     expect(h.feedback.errors[0]).toMatchObject({ retry: true });
-    expect(h.feedback.errors[0].message).toMatch(/5 minutes/);
+    expect(h.feedback.errors[0].message).toMatch(/60 seconds/);
   });
 
-  it('defaults to a five-minute limit', () => {
-    expect(CloudSummarizerAdapter.TIMEOUT_MS).toBe(300_000);
+  it('defaults to a 60-second limit', () => {
+    expect(CloudSummarizerAdapter.TIMEOUT_MS).toBe(60_000);
   });
 
   it('a 400 validation refusal from the server is not offered for retry', async () => {
