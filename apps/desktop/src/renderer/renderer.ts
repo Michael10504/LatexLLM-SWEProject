@@ -267,7 +267,8 @@ async function renderProjectList() {
         const info = document.createElement('div');
         info.className = 'project-info';
         const title = document.createElement('span'); title.className = 'project-name'; title.textContent = proj.name;
-        const meta = document.createElement('span'); meta.className = 'project-meta'; meta.textContent = `Role: ${proj.role} | Last updated: ${new Date(proj.updatedAt).toLocaleDateString()}`;
+        const meta = document.createElement('span'); meta.className = 'project-meta'; meta.textContent = `Role: ${proj.role} | Last updated: ${new Date(proj.updatedAt).toLocaleDateString()}`
+            + (proj.otherServer ? ` | Synced with ${proj.otherServer} (not the current server)` : '');
         info.append(title, meta);
         info.addEventListener('click', () => openProject(proj.id, proj.name, proj.role));
 
@@ -276,11 +277,12 @@ async function renderProjectList() {
         actions.className = 'project-actions';
         actions.id = 'actions-' + proj.id;
         const deleteBtn = document.createElement('button');
-        deleteBtn.innerText = proj.remoteProjectId ? 'Remove download' : 'Delete';
+        const synced = !!(proj.remoteProjectId || proj.otherServer);
+        deleteBtn.innerText = synced ? 'Remove download' : 'Delete';
         deleteBtn.disabled = proj.role !== 'OWNER';
         deleteBtn.addEventListener('click', async (e) => {
             e.stopPropagation(); // Prevent opening the project when clicking delete
-            const confirmDelete = window.confirm(proj.remoteProjectId ? `Remove this device's copy of '${proj.name}', including unsynced edits?`
+            const confirmDelete = window.confirm(synced ? `Remove this device's copy of '${proj.name}', including unsynced edits?`
                 : `Permanently delete project '${proj.name}'? This cannot be undone.`);
             if (confirmDelete) {
                 await window.electronAPI.deleteProject({ id: proj.id });
@@ -545,7 +547,8 @@ function paintSync() {
     const viewer = activeRole === 'VIEWER';
     const linked = !!syncState.remoteProjectId;
     const offline = isLocalOnlyMode || !syncState.online || disconnected;
-    syncMessage.textContent = offline ? 'Offline / Local-Only' : !linked ? 'Local project'
+    syncMessage.textContent = syncState.otherServer ? 'Synced with ' + syncState.otherServer + ' · not this server'
+        : offline ? 'Offline / Local-Only' : !linked ? 'Local project'
         : syncing ? 'Synchronizing…' : syncState.conflicts.length ? 'Conflicts · Pull to resolve'
         : headRev > syncState.baseRev ? 'Remote changes available — Pull'
         : hasUnsavedChanges || syncState.dirty ? 'Unsynced changes' : 'Synced r' + syncState.baseRev;

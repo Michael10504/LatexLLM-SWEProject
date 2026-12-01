@@ -130,7 +130,7 @@ export async function remoteDashboard(locals: Project[], refresh: () => Promise<
         await refresh();
         return;
     }
-    for (const local of locals.filter(p => !p.remoteProjectId && p.role === 'OWNER')) {
+    for (const local of locals.filter(p => !p.remoteProjectId && !p.otherServer && p.role === 'OWNER')) {
         const actions = document.getElementById('actions-' + local.id);
         actions?.append(action('Upload / Sync', async () => { await window.sync.upload(local.id); await refresh(); }, feedback));
     }

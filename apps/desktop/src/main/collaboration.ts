@@ -21,6 +21,12 @@ export function registerCollaboration(auth: ReturnType<typeof registerIntegratio
     files: FileStore, emit: (event: SyncEvent) => void) {
     let active: string | null = null;
     let disconnected = false;
+    repo.bindServer(auth.serverBaseUrl);
+    const elsewhere = (id: string) => {
+        const server = repo.otherServer(id);
+        return server && 'This project is synchronized with ' + server + ', not the server this app uses now. '
+            + 'You can still edit it on this device. To sync it, set LTX_SERVER_URL back to that server and restart the app.';
+    };
     const events = new SyncEventsClient(auth.socket, event => {
         if (event.type === 'DISCONNECTED') disconnected = true;
         if (event.type === 'HELLO') disconnected = false;
@@ -45,7 +51,7 @@ export function registerCollaboration(auth: ReturnType<typeof registerIntegratio
     auth.onPrivacyChange(connect);
     const engine = (id: string) => {
         const state = repo.syncState(auth.project(id).id);
-        if (!state) throw new Error('Upload the project first.');
+        if (!state) throw new Error(elsewhere(id) || 'Upload the project first.');
         return new SyncEngine(id, state, files, updated => {
             auth.project(id);
             repo.saveSync(id, updated);
@@ -66,7 +72,7 @@ export function registerCollaboration(auth: ReturnType<typeof registerIntegratio
     const status = (id: string) => {
         const { role } = auth.project(id);
         const state = repo.syncState(id);
-        return { remoteProjectId: state?.remoteProjectId ?? null, role, online: auth.online(), baseRev: state?.baseRev ?? 0,
+        return { remoteProjectId: state?.remoteProjectId ?? null, otherServer: repo.otherServer(id), role, online: auth.online(), baseRev: state?.baseRev ?? 0,
             mainFile: state?.mainFile ?? 'main.tex', conflicts: state?.pull?.conflicts ?? [],
             dirty: !!state && (!!state.pending || changes(state.base, files.scan(id, state.mainFile)).length > 0) };
     };
@@ -121,6 +127,8 @@ export function registerCollaboration(auth: ReturnType<typeof registerIntegratio
     auth.handle('sync:upload', (_, id) => inOrder(id, async () => {
         const project = auth.project(id, true, true);
         if (project.remoteProjectId) return;
+        const other = elsewhere(id);
+        if (other) throw new Error(other);
         const mainFile = project.mainFile ?? 'main.tex';
         const base = files.scan(id, mainFile);
         if (!(mainFile in base)) throw new Error('Main file is missing.');

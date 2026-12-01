@@ -9,7 +9,7 @@ export type Tree = Record<string, string>;
 export type Change = { op: 'delete'; path: string } | { op: 'upsert'; path: string; content: string };
 export interface Conflict { path: string; local: string | null; remote: string | null; text: boolean }
 export interface SyncStatus {
-    remoteProjectId: string | null; baseRev: number; role: Role; mainFile: string;
+    remoteProjectId: string | null; otherServer: string | null; baseRev: number; role: Role; mainFile: string;
     online: boolean; dirty: boolean; conflicts: Conflict[];
 }
 export interface SyncEvent {

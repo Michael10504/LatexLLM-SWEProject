@@ -2,8 +2,19 @@ import Database from 'better-sqlite3';
 import { Project } from './types';
 import type { SyncState } from './syncEngine';
 
+/** Server every app used before the sync link recorded its server (the default local server). */
+export const LEGACY_SERVER = 'http://127.0.0.1:3443';
+export const serverOrigin = (url: string) => new URL(url).origin;
+
+/**
+ * A synced project belongs to the server it was uploaded to or downloaded from.
+ * While the app uses a different server (LTX_SERVER_URL), such a project stays
+ * listed and editable on this device, but it is not linked: it gets no sync and
+ * can never be marked revoked by the other server. Switching back restores it.
+ */
 export class ProjectRepository {
     private db: Database.Database;
+    private server = serverOrigin(LEGACY_SERVER);
 
     constructor(dbPath: string) {
         this.db = new Database(dbPath);
@@ -26,6 +37,23 @@ export class ProjectRepository {
         state TEXT NOT NULL
       );
     `);
+        const columns = this.db.prepare('PRAGMA table_info(sync_state)').all() as {name: string}[];
+        if (!columns.some(column => column.name === 'server')) {
+            this.db.transaction(() => {
+                this.db.exec('ALTER TABLE sync_state ADD COLUMN server TEXT');
+                this.db.prepare('UPDATE sync_state SET server=?').run(serverOrigin(LEGACY_SERVER));
+            })();
+        }
+    }
+
+    /** The server the app uses now. Only projects linked to it are synced. */
+    bindServer(url: string) { this.server = serverOrigin(url); }
+
+    /** Server of a project linked to a server other than the current one; null otherwise. */
+    otherServer(id: string): string | null {
+        const row = this.db.prepare('SELECT server FROM sync_state WHERE projectId=? AND revoked=0 AND server<>?')
+            .get(id, this.server) as {server: string} | undefined;
+        return row?.server ?? null;
     }
 
     public createProject(id: string, name: string, ownerId: string): Project {
@@ -51,15 +79,19 @@ export class ProjectRepository {
     }
 
     public listOwnedProjects(ownerId: string): Project[] {
-        const stmt = this.db.prepare(`SELECT p.*, s.remoteProjectId, COALESCE(s.mainFile,'main.tex') AS mainFile FROM projects p
+        const stmt = this.db.prepare(`SELECT p.*, ${this.linkColumns} FROM projects p
           LEFT JOIN sync_state s ON s.projectId=p.id WHERE ownerId=? AND COALESCE(s.revoked,0)=0 ORDER BY updatedAt DESC`);
-        return stmt.all(ownerId) as Project[];
+        return stmt.all(this.server, this.server, ownerId) as Project[];
     }
 
+    /** remoteProjectId only for the current server; otherServer names the server of any other link. */
+    private readonly linkColumns = `CASE WHEN s.server=? THEN s.remoteProjectId END AS remoteProjectId,
+          CASE WHEN s.server<>? THEN s.server END AS otherServer, COALESCE(s.mainFile,'main.tex') AS mainFile`;
+
     public getProject(id: string): Project | undefined {
-        const stmt = this.db.prepare(`SELECT p.*, s.remoteProjectId, COALESCE(s.mainFile,'main.tex') AS mainFile FROM projects p LEFT JOIN sync_state s
+        const stmt = this.db.prepare(`SELECT p.*, ${this.linkColumns} FROM projects p LEFT JOIN sync_state s
           ON s.projectId=p.id WHERE p.id=? AND COALESCE(s.revoked,0)=0`);
-        return stmt.get(id) as Project | undefined;
+        return stmt.get(this.server, this.server, id) as Project | undefined;
     }
 
     public deleteProject(id: string): void {
@@ -68,21 +100,25 @@ export class ProjectRepository {
     }
 
     syncState(id: string): SyncState | undefined {
-        const row = this.db.prepare('SELECT state FROM sync_state WHERE projectId=? AND revoked=0').get(id) as {state:string} | undefined;
+        const row = this.db.prepare('SELECT state FROM sync_state WHERE projectId=? AND revoked=0 AND server=?')
+            .get(id, this.server) as {state:string} | undefined;
         return row && JSON.parse(row.state);
     }
 
     saveSync(id: string, state: SyncState) {
-        this.db.prepare(`INSERT INTO sync_state(projectId,remoteProjectId,mainFile,state) VALUES(?,?,?,?)
-            ON CONFLICT(projectId) DO UPDATE SET mainFile=excluded.mainFile,state=excluded.state`)
-            .run(id, state.remoteProjectId, state.mainFile, JSON.stringify(state));
+        // An existing link is only updated for its own server and remote project; it is never re-pointed.
+        const result = this.db.prepare(`INSERT INTO sync_state(projectId,remoteProjectId,mainFile,state,server) VALUES(?,?,?,?,?)
+            ON CONFLICT(projectId) DO UPDATE SET mainFile=excluded.mainFile,state=excluded.state
+            WHERE sync_state.server=excluded.server AND sync_state.remoteProjectId=excluded.remoteProjectId`)
+            .run(id, state.remoteProjectId, state.mainFile, JSON.stringify(state), this.server);
+        if (result.changes !== 1) throw new Error('This project is synchronized with another server.');
     }
 
     updateRole(id: string, role: Project['role']) {
         this.db.prepare('UPDATE projects SET role=? WHERE id=?').run(role, id);
     }
 
-    revoke(id: string) { this.db.prepare('UPDATE sync_state SET revoked=1 WHERE projectId=?').run(id); }
+    revoke(id: string) { this.db.prepare('UPDATE sync_state SET revoked=1 WHERE projectId=? AND server=?').run(id, this.server); }
 
     registerDownload(id: string, name: string, username: string, role: Project['role'], state: SyncState) {
         this.db.transaction(() => {
