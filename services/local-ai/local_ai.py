@@ -1,4 +1,4 @@
-"""Offline terminal inference for five academic editing tasks with automatic offloading."""
+"""Offline terminal inference for eight academic editing tasks with automatic offloading."""
 import argparse
 import gc
 import json
@@ -16,17 +16,15 @@ TASKS = {
     'outline': 'Write a section outline',
     'clarity': 'Rewrite for clarity',
     'tone': 'Adjust academic tone',
-    'grammar': 'Check grammar'
+    'grammar': 'Check grammar',
+    'table': 'Insert a table',
+    'caption': 'Write a figure caption',
+    'latex': 'Fix LaTeX syntax'
 }
 STRONG_MODEL = 'Qwen3-4B-Q4_K_M.gguf'
-OUTLINE_MODEL = 'outline-q4_k_m.gguf'
 MENU = {str(i): task for i, task in enumerate(TASKS, 1)}
 
 def model_for(task):
-    if task == 'outline':
-        # The private fine-tuned specialist is optional on fresh installations.
-        # The public model can execute the same outline prompt entirely locally.
-        return STRONG_MODEL if not (ROOT / OUTLINE_MODEL).is_file() and (ROOT / STRONG_MODEL).is_file() else OUTLINE_MODEL
     return STRONG_MODEL
 
 def check_academic_voice(text):
@@ -46,7 +44,9 @@ def offline():
 
 def validate(task, text):
     if task not in TASKS:
-       raise ValueError('Only tasks 1-5 are implemented in this release.')
+       raise ValueError('Unknown local AI task.')
+    if task == 'latex':
+        return
     if not isinstance(text, str) or not text.strip():
         raise ValueError('Please select text before running this task.')
     if len(text.split()) > 1000:
@@ -96,23 +96,35 @@ class Runner:
                 and memory['used_mib']-self.offload_plan.baseline_used_mib <= CAP_MIB)
 
     def load(self, task):
-        path = ROOT / model_for(task)
+        filename = model_for(task)
+        paths = [ROOT / filename, ROOT.parent / 'services' / 'local-ai' / filename]
+        if model_dir := os.environ.get('LOCAL_AI_MODEL_DIR'):
+            paths.insert(0, Path(model_dir).expanduser() / filename)
+        path = next((candidate.resolve() for candidate in paths if candidate.is_file()), None)
+        if path is None:
+            locations = '\n'.join(str(candidate) for candidate in paths)
+            raise FileNotFoundError(f'Missing {filename}. Searched:\n{locations}\n'
+                                    'Place the file beside local_ai.py or set LOCAL_AI_MODEL_DIR.')
         if self.model is not None and self.loaded_key == str(path):
             if self._gpu_memory_ok():
                 self.task = task
                 return
             self.close()
         self.close()
-        if not path.is_file():
-            hint = 'Restore your outline GGUF.' if task == 'outline' else 'Run download_strong_model.py during setup.'
-            raise FileNotFoundError(f'Model unavailable: {path}. {hint}')
         settings = {}
         settings_path = ROOT / 'gpu_settings.json'
+        if not settings_path.is_file():
+            settings_path = path.with_name('gpu_settings.json')
         if settings_path.is_file():
             settings = json.loads(settings_path.read_text(encoding='utf-8'))
             if 'vulkan_visible_devices' in settings:
                 os.environ.setdefault('GGML_VK_VISIBLE_DEVICES', str(settings['vulkan_visible_devices']))
-        from llama_cpp import Llama, llama_supports_gpu_offload
+        try:
+            from llama_cpp import Llama, llama_supports_gpu_offload
+        except (ImportError, OSError, RuntimeError) as exc:
+            raise RuntimeError(f'Could not load llama-cpp-python with {sys.executable}. '
+                               f'Install the runtime using that interpreter: '
+                               f'python -m pip install -r "{ROOT / "requirements.txt"}". {exc}') from exc
         print('Loading local model; preparing CPU/GPU execution...', file=sys.stderr, flush=True)
         supported = llama_supports_gpu_offload()
         from runtime.vram_policy import choose_offload
@@ -151,8 +163,30 @@ class Runner:
         self.task, self.loaded_key = task, str(path)
         print(f'Loaded {path.name}: {layers} GPU layers requested; remaining layers on CPU.', file=sys.stderr)
 
-    def run(self, task, text, emit=lambda chunk: None, notes=None):
+    def run(self, task, text, emit=lambda chunk: None, notes=None, *, compile_log=None, source=None):
         validate(task, text)
+        from runtime.latex_tasks import selected_rows, render_table, render_caption, first_error, rule_repair
+        repair_line = None
+        if task == 'latex':
+            diagnostic = first_error(compile_log)
+            if diagnostic is None:
+                return 'No errors were found in the latest compile log.'
+            error, line_number = diagnostic
+            if not isinstance(source, str) or not source.strip():
+                raise ValueError('Provide the source file identified by the first compile error.')
+            lines = source.splitlines(keepends=True)
+            if line_number is None or not 1 <= line_number <= len(lines):
+                raise ValueError('The first error has no usable line number in the supplied source.')
+            repair_line = lines[line_number - 1].rstrip('\r\n')
+            replacement = rule_repair(error, repair_line)
+            if replacement is not None:
+                lines[line_number - 1] = replacement + lines[line_number - 1][len(repair_line):]
+                return ''.join(lines)
+            text = json.dumps({'error': error, 'line': repair_line})
+        if task == 'table':
+            rows = selected_rows(text)
+            if rows is not None:
+                return render_table(rows)
         if notes is not None:
             if task != 'notes' or not isinstance(notes, list) or not notes or any(
                 not isinstance(n, dict) or not isinstance(n.get('text'), str) or not n['text'].strip() for n in notes
@@ -179,7 +213,7 @@ class Runner:
         if len(self.model.tokenize(prompt.encode('utf-8'))) + self.max_tokens > self.context:
             raise ValueError('Selection exceeds model token capacity. Please select a smaller selection.')
         options = {}
-        if task in ('notes', 'outline'):
+        if task in ('notes', 'outline', 'table', 'latex'):
             from llama_cpp import LlamaGrammar
             options['grammar'] = LlamaGrammar.from_json_schema(json.dumps(schema_for(task)), verbose=False)
         output = ''
@@ -194,9 +228,20 @@ class Runner:
                 raise ValueError('Output token limit reached; result discarded. Use a smaller selection.')
             part = choice.get('text', '')
             output += part
-            emit(part)
+            if task not in ('table', 'caption', 'latex') and part:
+                emit(part)
         if not output.strip():
             raise ValueError('Model returned no text.')
+        if task == 'table':
+            return render_table(json.loads(output)['rows'])
+        if task == 'caption':
+            return render_caption(output)
+        if task == 'latex':
+            replacement = json.loads(output)['line']
+            if not isinstance(replacement, str) or not replacement.strip() or '\n' in replacement or '\r' in replacement or replacement == repair_line:
+                raise ValueError('Model did not return a changed, single-line repair.')
+            lines[line_number - 1] = replacement + lines[line_number - 1][len(repair_line):]
+            return ''.join(lines)
         if task == 'tone':
             check_academic_voice(output)
         for i, span in enumerate(spans):
@@ -225,34 +270,52 @@ def main():
     p.add_argument('--max-tokens', type=int, default=1024)
     p.add_argument('--gpu-layers', type=int, default=None,
                    help='Default: auto-fit free VRAM under 1.5 GB. 0: CPU; -1: full if it fits; N: maximum GPU layers.')
+    p.add_argument('--compile-log', type=Path, help='Latest compiler log for Task 8')
+    p.add_argument('--source', type=Path, help='Source file identified by the first compiler error')
+    p.add_argument('--multiline', action='store_true', help='Accepted for compatibility. Multiline paste is the default.')
     a = p.parse_args()
     offline()
     runner = Runner(a.context, a.max_tokens, a.gpu_layers)
     try:
         while True:
-            print('\nLocal AI - tasks 1-5')
+            print('\nLocal AI - tasks 1-8')
             for i, task in MENU.items():
-                label = 'fine-tuned Qwen3-1.7B' if task == 'outline' else 'shared Qwen3-4B'
+                label = 'Qwen3-4B when inference is needed'
                 print(f'{i}. {TASKS[task]} [{label}]')
-            choice = input('Choose option (1-5), or q to quit: ').strip()
+            choice = input('Choose option (1-8), or q to quit: ').strip()
             if choice.lower() == 'q':
                 break
             if choice not in MENU:
-                print('Choose 1, 2, 3, 4 or 5.')
+                print('Choose a number from 1 to 8.')
                 continue
             task = MENU[choice]
-            print('Paste selected text; finish with a line containing only .end')
+            if task == 'latex':
+                try:
+                    log_path = a.compile_log
+                    if log_path is None:
+                        path = input('Latest compile log path (Enter if you have no log): ').strip().strip('"')
+                        log_path = Path(path) if path else None
+                    log = log_path.read_text(encoding='utf-8', errors='replace') if log_path else None
+                    from runtime.latex_tasks import first_error
+                    diagnostic = first_error(log)
+                    source_path = a.source
+                    if diagnostic and diagnostic[1] and source_path is None:
+                        path = input('Path to the .tex file for the first error: ').strip().strip('"')
+                        source_path = Path(path) if path else None
+                    source = source_path.read_text(encoding='utf-8') if diagnostic and source_path else None
+                    print(runner.run(task, '', compile_log=log, source=source))
+                except EOFError:
+                    raise
+                except Exception as exc:
+                    print(f'Error: {exc}\nSource unchanged.')
+                continue
             if task == 'notes':
                 print('Paste continuous context. Key notes will be extracted and organized by theme.')
-            lines = []
-            while True:
-                line = input()
-                if line == '.end':
-                    break
-                lines.append(line)
+            print('Paste selected text, then enter .end on its own line.')
+            selection = '\n'.join(iter(input, '.end'))
             print('Running locally. [Cancel: Ctrl+C] Streaming preview (uncommitted):', flush=True)
             try:
-                result = runner.run(task, '\n'.join(lines), lambda s: print(s, end='', flush=True))
+                result = runner.run(task, selection, lambda s: print(s, end='', flush=True))
                 print('\n\nValidated result:\n' + result)
             except KeyboardInterrupt:
                 runner.close()

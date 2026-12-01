@@ -29,6 +29,33 @@ test('local history saves milestones, compares unsaved edits, and restores in on
         await page.locator('#create-project-btn').click();
         await page.locator('.project-info').click();
         await editor.waitFor();
+        await replaceDocument('first KEEP last');
+        await page.evaluate(() => window.EditorView.applyAtomicChanges([
+            { from: 0, to: 5, insert: 'long replacement' },
+            { from: 11, to: 15, insert: 'end' }
+        ]));
+        assert.equal(await page.evaluate(() => window.editorSelection().document), 'long replacement KEEP end');
+        await editor.press('Control+z');
+        assert.equal(await page.evaluate(() => window.editorSelection().document), 'first KEEP last');
+        for (const task of ['notes','outline','clarity','tone','grammar']) {
+            for (let trial = 0; trial < 2; trial++) {
+                const line = await editor.locator('.cm-line').first().boundingBox();
+                await page.mouse.move(line.x + 1, line.y + line.height / 2);
+                await page.mouse.down();
+                await page.mouse.move(line.x + line.width - 1, line.y + line.height / 2, {steps: 8});
+                await page.mouse.up();
+                assert.ok(await page.evaluate(() => window.editorSelection().text.trim().length));
+                await page.locator('#ai-task-' + task).click();
+                const accept = page.getByRole('button', { name: 'Accept all', exact: true });
+                await accept.waitFor();
+                assert.equal(await page.evaluate(() => window.editorSelection().document), 'first KEEP last');
+                await accept.click();
+                await accept.waitFor({state: 'detached'});
+                assert.match(await page.evaluate(() => window.editorSelection().document), /DEMO STUB/);
+                await editor.press('Control+z');
+                assert.equal(await page.evaluate(() => window.editorSelection().document), 'first KEEP last');
+            }
+        }
         await history.click();
         await drawer.getByText('No snapshots yet.').waitFor();
         await replaceDocument('First draft');

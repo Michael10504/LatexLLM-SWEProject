@@ -58,7 +58,7 @@ def main():
                             reason = plan.reason if plan else 'No GPU plan available'
                             send(identifier, 'status', status=f'Runtime: {model_for(task)}; {mode}; first text {time.monotonic()-began:.1f}s. {reason}')
                         send(identifier, 'token', text=token)
-                    result = runner.run(task, text, emit=emit)
+                    result = runner.run(task, text, emit=emit, compile_log=request.get('compileLog'), source=request.get('source'))
                 send(identifier, 'result', text=result, stub=args.stub)
             except (Exception, KeyboardInterrupt) as exc:
                 runner.close()
