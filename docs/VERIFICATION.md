@@ -62,8 +62,8 @@ GPU memory/performance is made from this test.
 | Live cloud summaries | No real provider credentials configured. Save a Gemini key/model under Account API settings, or configure a server-side custom relay as documented in the README. Tests use explicit labelled stub/provider fixtures; no private paper was sent externally. |
 | Reference-machine NFR-04/06 | Re-run actual model benchmarks and GPU-memory sampling for the agreed workload/hardware. The 39.005-second smoke is not proof of the earlier 20-second cold-start target. The 1.5 GB admission estimate is not a guaranteed driver memory limit. |
 | NFR-07 quality | Run the retained JSON prompt runner and independent-review tooling on the specified data set. This integration does not fabricate two human reviews or change the acceptance threshold. |
-| Tasks 6–8 | Preserved as deferred Sprint 2 production work; original controller fixture tests remain available. |
-| Sharing/server synchronization/file tree | Existing project/auth/compile contributions retained; no additional features are implied by integration. |
+| Tasks 6–8 | Enabled in production since Sprint 2, with sandbox validation of the proposal before Accept (FR-02.7); live results in qa/ws5/TESTING_REPORT.md and services/local-ai/SPRINT2_VERIFICATION.md. Original controller fixture tests remain available. |
+| Sharing/server synchronization/version history | Delivered in Sprint 2 (docs/sprint2/WS1-backend-collaboration.md). Cancelled in Sprint 3 instead of built: versions after inactivity or on close (FR-08.1 (b), (c)) and link expiry (FR-09.3); see INTEGRATION.md. Server outage recovery: tests/desktop/server-outage.test.cjs. |
 
 Historical local-AI reports and the source SRS/SDD remain preserved in their
 documented folders. See `INTEGRATION.md` for architecture changes and scope
