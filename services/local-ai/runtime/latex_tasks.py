@@ -9,8 +9,27 @@ ESCAPES = dict(zip("\\{}&%$#_~^", (
     r'\_', r'\textasciitilde{}', r'\textasciicircum{}'
 )))
 
+# LaTeX that is already valid is copied verbatim: math, escaped symbols and commands.
+VERBATIM = re.compile(
+    r'\$\$.*?\$\$'
+    r'|\$(?=\S)(?:\\.|[^$\\\n])*?(?<=\S)\$(?!\d)'
+    r'|\\[$%&#_{}~^\\]'
+    r'|\\[A-Za-z]+\*?(?:\[[^\]]*\])*(?:\{[^{}]*\})*')
+
 def escape(text):
-    return ''.join(ESCAPES.get(c, c) for c in ' '.join(str(text).split()))
+    """Escape only bare special characters; never rewrite existing math or escapes.
+
+    A bare "$5" becomes "\\$5", which still prints as $5 in the PDF; leaving it bare
+    would start math mode and break compilation.
+    """
+    text = ' '.join(str(text).split())
+    out, last = [], 0
+    for match in VERBATIM.finditer(text):
+        out.append(''.join(ESCAPES.get(c, c) for c in text[last:match.start()]))
+        out.append(match.group())
+        last = match.end()
+    out.append(''.join(ESCAPES.get(c, c) for c in text[last:]))
+    return ''.join(out)
 
 def selected_rows(text):
     """Return structured rows when the selection is JSON, CSV or TSV."""
