@@ -140,12 +140,18 @@ online login is required. Logout clears the encrypted session.
 
 ### Local AI
 
-Select text **in the CodeMirror editor**, choose one of Tasks 1–5, and click
-**Run locally**. Empty and >1000-word selections are rejected before inference.
-The read-only original/proposal fields do not save or apply results. Cancel
-clears partial output and terminates the Python inference process; a subsequent
-request starts a fresh worker. Viewers cannot run AI or save project files;
-main-process checks enforce this independently of UI controls.
+Select text **in the CodeMirror editor** and click one of the eight task
+buttons. Tasks 1–7 use the selection; **Fix LaTeX syntax** uses the latest
+compile log. Empty and >1000-word selections are rejected before inference.
+The proposal appears in read-only fields and in a review panel that shows each
+change as a hunk: nothing enters the document until you choose **Accept all**
+or accept hunks and click **Apply decisions**, and the accepted hunks are one
+undoable edit. For the table, caption and Fix LaTeX tasks, the proposed source
+is first compiled in the sandbox on a copy of the project, and Accept is
+enabled only if it compiles. Cancel clears partial output and terminates the
+Python inference process; a subsequent request starts a fresh worker. Viewers
+cannot run AI or save project files; main-process checks enforce this
+independently of UI controls.
 
 The worker reuses its model between requests and communicates by JSON-lines
 stdin/stdout, not an external API. Selected LaTeX never goes to the cloud path.
@@ -155,9 +161,8 @@ are preserved. Set `LTX_PYTHON` to choose another interpreter, or
 `gpu_settings.json` to your physical NVIDIA/Vulkan device; the example index is
 machine-specific. Memory estimates/samples are not a driver-enforced quota.
 
-Tasks 6–8 remain visible but disabled as Sprint 2 work. The WS-5 controller's
-original eight-task contract and compile-log tests are preserved; unsupported
-production tasks are never silently sent to the model.
+All eight tasks are enabled (Tasks 6–8 were added in Sprint 2). The WS-5
+controller's original eight-task contract and compile-log tests are preserved.
 
 ### Cloud paper summaries
 
@@ -222,8 +227,9 @@ uses a different server.
 
 The app registers itself for `latexllm://` links the first time it starts on a
 machine. **Revoke** in the Share dialog stops a link from adding anyone else;
-remove people who already joined under **Members**. Share links are unavailable
-while Local Only is on.
+remove people who already joined under **Members**. Links do not expire (the
+SRS link expiry, FR-09.3, was cancelled in Sprint 3), so revoke a link when it
+should stop working. Share links are unavailable while Local Only is on.
 
 ### Explicit demo mode (no model/GPU/Docker/provider required)
 

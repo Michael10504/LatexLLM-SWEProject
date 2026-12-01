@@ -97,7 +97,8 @@ the task and click **Run locally**. Wait for completion before the next request.
 3. Try typing in the suggestion: it is read-only.
 4. Show that the source still contains the original mistakes. AI does not apply
    changes automatically. Quality must be judged on the actual generated text.
-5. Point out that Tasks 6–8 are visible but disabled as Sprint 2 work.
+5. Point out that all eight tasks are enabled. Tasks 6–8 (table, caption,
+   Fix LaTeX) compile their proposal in the sandbox before Accept is enabled.
 
 ### 5. Cancel local AI
 
@@ -266,6 +267,7 @@ the executed 243-test baseline and real-model smoke evidence. CPU/GPU allocation
 peak VRAM, NFR speed and two-reviewer quality acceptance require their separate
 measurements; a visual demonstration cannot establish those thresholds.
 
-Suggested final statement: “We demonstrated the integrated Sprint 1 flow and its
-validation/privacy controls. Tasks 6–8 remain deferred. These are the live checks
-we observed, and these are the separate automated and performance/quality results.”
+Suggested final statement: “We demonstrated the integrated flow and its
+validation/privacy controls, with all eight local AI tasks enabled. These are the
+live checks we observed, and these are the separate automated and
+performance/quality results.”
