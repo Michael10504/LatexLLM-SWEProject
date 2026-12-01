@@ -105,12 +105,28 @@ separately; the setup script does not install system services.
 
 ## Run
 
+One command, after the one-time setup above:
+
+```powershell
+python scripts/run.py --shared
+```
+
+This generates the Prisma client, applies database migrations, builds every
+workspace and opens the desktop app connected to the team's shared server
+(`https://showbiz-unearned-calzone.ngrok-free.dev`). It replaces running
+`npm run db:migrate`, `npm run build`, `setx LTX_SERVER_URL ...` and reopening
+PowerShell by hand. The address applies to that run only. Register a new account
+on the shared server: accounts on your own local server do not exist there. Use
+`python scripts/run.py --shared https://other-server` for a different server.
+
+To run everything on your own machine instead (local server plus desktop):
+
 ```powershell
 python scripts/run.py
 ```
 
-This builds and launches the backend and desktop together with the same Node
-installation used by setup. With Node 22.12+ already on PATH, `npm start` is the
+This runs the same Prisma and migration steps, then builds and launches the
+backend and desktop together with the same Node installation used by setup. With Node 22.12+ already on PATH, `npm start` is the
 equivalent root entry point. The default server binds only to 127.0.0.1:3443.
 For separate terminals use `python scripts/run.py --server-only` and
 `npm run start:desktop` after building.
