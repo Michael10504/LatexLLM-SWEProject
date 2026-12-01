@@ -44,6 +44,18 @@ python qa/ws5/evaluate.py summary .cache/ws5/new-review/reviews.csv
 
 Use a fresh output directory for each run.
 
+### Local AI regression verification
+
+On 1 December 2026, the regression script passed all 47 checks after it was synced with Member 4's eight-task runtime. The additional Sprint 2 verifier passed all nine acceptance checks. The live desktop test passed for table, caption and syntax repair. The live Qwen fixture run produced 22 passing responses and nine expected boundary outcomes. Its remaining case, `tone-formal-baseline`, triggered the GPU memory guard and passed on a CPU retry. The archived 240-case review remains the record of that earlier run.
+
+From the repository root, run these commands in PowerShell. The first command that runs tests should end with `Ran 56 tests` and `OK`. The direct script should print `Unit checks: 47; success=True`.
+
+~~~powershell
+cd services/local-ai
+python -B -m unittest -v test_requirements verify_sprint2
+python -B test_requirements.py --report verified_requirements.txt
+~~~
+
 ### Live Docker acceptance check
 
 Run from the workspace root with Docker Desktop running. Point LOCAL_AI_MODEL_DIR at the Qwen model folder and set LTX_PYTHON if using a separate model environment. The test launches a temporary Electron profile.

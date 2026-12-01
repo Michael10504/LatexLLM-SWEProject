@@ -1,9 +1,10 @@
-# Sprint 1 local AI
+# Local AI runtime and tests
 
 ## Files to use
 
 - `local_ai.py`: run the program.
-- `test_requirements.py`: the requirements acceptance suite.
+- `test_requirements.py`: 47 local AI regression checks and the historical Sprint 1 benchmark runner.
+- `verify_sprint2.py`: nine acceptance checks for the current eight-task runtime.
 - `test.py`: run JSON/JSONL case files using the current runtime.
 - `test_cases/`: working copies of the six archived JSON case files (32 cases).
 - `test_responses.txt`: saved responses and checks from `test.py`.
@@ -21,10 +22,9 @@ Model GGUFs remain alongside local_ai.py. Do not commit the binaries.
 python local_ai.py
 ```
 
-Choose 1–5; paste selected text; finish with `.end` on its own line.
-The five tasks are notes, outline, clarity, academic tone and grammar.
-Tasks 6–8 are deferred to Sprint 2. FR-03.6 was removed from the acceptance list;
-existing streaming preview and Ctrl+C remain available.
+Choose 1–7 for selected text, or 8 for a repair using a compiler log and source file.
+For multiline input, finish with `.end` on its own line. All eight tasks share
+the Qwen3-4B Q4_K_M model for inference.
 The program proposes output and never writes into a source document.
 
 ## Run JSON case files
@@ -48,12 +48,23 @@ Each invocation replaces its selected response report. The separate
 ## Requirements suite
 
 ```powershell
-python test_requirements.py          # 45 unit/component checks, refresh report
-python test_requirements.py --all    # plus 20 warm performance runs, 30 prompts/task and CPU checks
-python test_requirements.py --report-only
+python -B -m unittest -v test_requirements verify_sprint2
+python -B test_requirements.py --report verified_requirements.txt
+python -B test.py --validate-only --report verified_responses.txt
 ```
 
-The real test set contains 150 short synthetic development prompts: 30 per task.
+Run these commands from `services/local-ai`. The first runs 56 unit and acceptance
+checks and leaves the historical report intact. The second exercises the regression
+CLI and sends its report to a separate file. The third validates the archived JSON
+inputs without loading the model.
+
+For live Qwen and controlled compilation, run `python -B verify_sprint2.py --live`
+with the model Python environment and a native `pdflatex` on PATH.
+[Docker-backed desktop check](../../qa/ws5/TESTING_REPORT.md#live-docker-acceptance-check)
+
+## Historical Sprint 1 benchmark
+
+The historical `--all` run uses 150 synthetic development prompts across Tasks 1–5.
 The script saves after each completed case and resumes unfinished cases on rerun.
 It preserves failures in the denominator. Automatic preservation/structure checks
 are supplementary to the semantic reviewer ratings in revised NFR-07. The adopted

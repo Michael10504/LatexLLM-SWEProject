@@ -60,7 +60,15 @@ def save_report(path, results, validation_only):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + '.tmp')
     temporary.write_text('\n'.join(lines), encoding='utf-8')
-    temporary.replace(path)
+    for attempt in range(6):
+        try:
+            temporary.replace(path)
+            break
+        except PermissionError as exc:
+            # Windows readers can briefly deny rename access to the report.
+            if getattr(exc, 'winerror', None) not in (5, 32) or attempt == 5:
+                raise
+            time.sleep(0.1 * (attempt + 1))
 
 
 def run_case(row, runner, validation_only=False):

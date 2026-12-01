@@ -64,6 +64,38 @@ def protect(text):
         return token
     return PROTECTED.sub(replace, text), spans
 
+def grammar_parts(text):
+    """Conservative English boundaries; preserve separators and protected LaTeX.
+
+    This is a heuristic, not a general multilingual sentence parser. Known
+    abbreviations, initials, decimals and protected spans remain together.
+    """
+    masked, spans = protect(text)
+    parts = []
+    start = 0
+    abbreviations = {'dr', 'mr', 'mrs', 'ms', 'prof', 'fig', 'figs',
+                     'eq', 'eqs', 'sec', 'secs', 'ref', 'refs', 'no',
+                     'vol', 'vs', 'etc', 'al', 'e.g', 'i.e'}
+    for match in re.finditer(r'(?<=[.!?])(?:[ \t]+|[ \t]*\r?\n(?:[ \t]*\r?\n)*[ \t]*)', masked):
+        before = masked[start:match.start()]
+        if before.endswith('.'):
+            word = re.search(r'([A-Za-z.]+)\.$', before)
+            if word and (word.group(1).lower() in abbreviations
+                         or re.fullmatch(r'(?:[A-Za-z]\.)*[A-Za-z]', word.group(1))):
+                continue
+            # A numbered list marker is not a sentence.
+            if re.fullmatch(r'\s*\d+\.', before):
+                continue
+        parts.extend((masked[start:match.start()], match.group()))
+        start = match.end()
+    parts.append(masked[start:])
+    restored = []
+    for part in parts:
+        restored.append(re.sub(r'PROTECTEDSPAN(\d{4,})END',
+                               lambda m: spans[int(m.group(1))], part))
+    return restored
+
+
 class Runner:
     def __init__(self, context=4096, max_tokens=1024, gpu_layers=None):
         if not 1 <= context <= 4096 or not 1 <= max_tokens < context:
@@ -164,6 +196,24 @@ class Runner:
         print(f'Loaded {path.name}: {layers} GPU layers requested; remaining layers on CPU.', file=sys.stderr)
 
     def run(self, task, text, emit=lambda chunk: None, notes=None, *, compile_log=None, source=None):
+        if task != 'grammar' or notes is not None or not isinstance(text, str) or not PROTECTED.search(text):
+            return self._run_single(task, text, emit, notes, compile_log=compile_log, source=source)
+
+        validate(task, text)
+        result = []
+        for index, part in enumerate(grammar_parts(text)):
+            if index % 2 == 0 and part.strip():
+                # Emit the complete sentence after its LaTeX has been restored and checked.
+                start = len(part) - len(part.lstrip())
+                end = len(part.rstrip())
+                corrected = self._run_single(task, part[start:end]).strip()
+                part = part[:start] + corrected + part[end:]
+            if part:
+                emit(part)
+            result.append(part)
+        return ''.join(result)
+
+    def _run_single(self, task, text, emit=lambda chunk: None, notes=None, *, compile_log=None, source=None):
         validate(task, text)
         from runtime.latex_tasks import selected_rows, render_table, render_caption, first_error, rule_repair
         repair_line = None
@@ -206,6 +256,33 @@ class Runner:
         if task == 'tone':
             demonstration = ('<|im_start|>user\nI tested the method on 20 samples, but I am not sure it works in other settings.<|im_end|>\n'
                              '<|im_start|>assistant\nThe method was tested on 20 samples, but its performance in other settings remains uncertain.<|im_end|>\n')
+        elif task == 'grammar' and spans:
+            demonstration = (
+                '<|im_start|>user\n'
+                'The coefficient PROTECTEDSPAN0000END control the response. '
+                'Its units is specified in PROTECTEDSPAN0001END.'
+                '<|im_end|>\n'
+                '<|im_start|>assistant\n'
+                'The coefficient PROTECTEDSPAN0000END controls the response. '
+                'Its units are specified in PROTECTEDSPAN0001END.'
+                '<|im_end|>\n'
+                '<|im_start|>user\n'
+                'Both operators was present. The instrument did not detects '
+                'a change, and the readings remains uncertain.'
+                '<|im_end|>\n'
+                '<|im_start|>assistant\n'
+                'Both operators were present. The instrument did not detect '
+                'a change, and the readings remain uncertain.'
+                '<|im_end|>\n'
+                '<|im_start|>user\n'
+                'The device have a display. Its purpose are described '
+                'in PROTECTEDSPAN0000END.'
+                '<|im_end|>\n'
+                '<|im_start|>assistant\n'
+                'The device has a display. Its purpose is described '
+                'in PROTECTEDSPAN0000END.'
+                '<|im_end|>\n'
+            )
         elif task == 'notes':
             demonstration = ('<|im_start|>user\nA campus pilot included 8 participants. Findings were preliminary; causality was not established.<|im_end|>\n'
                              '<|im_start|>assistant\n{"groups":[{"heading":"Campus pilot","notes":["The campus pilot included 8 participants.","Findings were preliminary; causality was not established."]}]}<|im_end|>\n')

@@ -1,4 +1,4 @@
-"""Single entry point for unit checks, model quality and numerical performance tests."""
+"""Legacy Sprint 1 regression tests and historical benchmark tooling."""
 
 import argparse
 import contextlib
@@ -16,6 +16,8 @@ import time
 import unittest
 
 from local_ai import ROOT, Runner, TASKS, model_for, offline
+
+LEGACY_TASKS = tuple(TASKS)[:5]
 
 REQUIREMENTS = {
  'FR-03.1': 'Sprint 1 shall provide exactly five tasks: organize notes, section outline, clarity rewrite, academic tone, grammar. Tasks 6-8 are deferred to Sprint 2.',
@@ -69,12 +71,12 @@ def evaluate_case(row, result):
 import json
 import unittest
 from unittest.mock import Mock, patch
-from local_ai import ROOT, STRONG_MODEL, OUTLINE_MODEL, MENU, Runner, validate, protect, check_academic_voice, model_for
+from local_ai import ROOT, STRONG_MODEL, MENU, Runner, validate, protect, check_academic_voice, model_for
 
 
 class Contracts(unittest.TestCase):
-    def test_four_numbered_tasks(self):
-        self.assertEqual(MENU, {'1':'notes','2':'outline','3':'clarity','4':'tone','5':'grammar'})
+    def test_eight_numbered_tasks(self):
+        self.assertEqual(MENU, {'1':'notes','2':'outline','3':'clarity','4':'tone','5':'grammar','6':'table','7':'caption','8':'latex'})
 
     def test_4b_reused_for_notes_clarity_tone(self):
         runner=Runner()
@@ -82,32 +84,17 @@ class Contracts(unittest.TestCase):
         runner.model=model
         runner.loaded_key=str(ROOT/STRONG_MODEL)
         runner.actual_gpu_layers=12
-        for task in ('notes','clarity','tone'):
-            runner.load(task)
-            self.assertIs(runner.model,model)
+        with patch('pathlib.Path.is_file', autospec=True, side_effect=lambda file: file.suffix == '.gguf'):
+            for task in MENU.values():
+                runner.load(task)
+                self.assertIs(runner.model,model)
         model.close.assert_not_called()
 
-    def test_switching_models_unloads_previous_weights(self):
-        runner=Runner()
-        old=Mock()
-        runner.model=old
-        runner.loaded_key=str(ROOT/STRONG_MODEL)
-        runner.actual_gpu_layers=12
-        backend=Mock()
-        backend.llama_supports_gpu_offload.return_value=True
-        from runtime.vram_policy import OffloadPlan
-        with patch.dict('sys.modules',{'llama_cpp':backend}), patch('pathlib.Path.is_file',autospec=True,side_effect=lambda path: path.suffix == '.gguf'), \
-             patch('runtime.vram_policy.choose_offload',return_value=OffloadPlan()):
-            runner.load('outline')
-            old.close.assert_called_once()
-            self.assertEqual(backend.Llama.call_args.kwargs['model_path'],str(ROOT/OUTLINE_MODEL))
-            outline=runner.model
-            runner.load('tone')
-            outline.close.assert_called_once()
-            self.assertEqual(backend.Llama.call_args.kwargs['model_path'],str(ROOT/STRONG_MODEL))
+    def test_all_tasks_share_one_model(self):
+        self.assertEqual({model_for(task) for task in MENU.values()}, {STRONG_MODEL})
 
     def test_selection_boundaries(self):
-        for task in MENU.values():
+        for task in list(MENU.values())[:7]:
             with self.assertRaisesRegex(ValueError,'select text'): validate(task,' \n ')
             validate(task,'word '*1000)
             with self.assertRaisesRegex(ValueError,'1,000'): validate(task,'word '*1001)
@@ -115,6 +102,28 @@ class Contracts(unittest.TestCase):
     def test_empty_input_never_loads(self):
         runner=Runner(); runner.load=Mock()
         with self.assertRaises(ValueError): runner.run('notes','')
+        runner.load.assert_not_called()
+
+    def test_grammar_chunks_preserve_protected_latex_and_separators(self):
+        runner = Runner()
+        runner.load = Mock()
+        def generate(prompt, **kwargs):
+            selected = prompt.rsplit('<|im_start|>user\n', 1)[1].split('\n/no_think', 1)[0]
+            yield {'choices': [{'text': selected.replace('Sensor are', 'Sensor is').replace('plots is', 'plots are')}]}
+        runner.model = Mock(side_effect=generate)
+        runner.model.tokenize.return_value = [1]
+        source = r'Sensor are set to $x. y$ in Fig. 2.' + '\r\n\r\n' + r'The plots is in \ref{fig:main}.'
+        expected = source.replace('Sensor are', 'Sensor is').replace('plots is', 'plots are')
+        preview = []
+        self.assertEqual(runner.run('grammar', source, preview.append), expected)
+        self.assertEqual(''.join(preview), expected)
+        self.assertEqual(runner.model.call_count, 2)
+
+    def test_grammar_chunks_validate_full_selection_before_model_load(self):
+        runner = Runner()
+        runner.load = Mock()
+        with self.assertRaisesRegex(ValueError, '1,000'):
+            runner.run('grammar', '$x$ ' + 'word ' * 1000)
         runner.load.assert_not_called()
 
     def test_notes_list_cannot_bypass_limit(self):
@@ -160,7 +169,7 @@ class Contracts(unittest.TestCase):
         backend=Mock(); backend.llama_supports_gpu_offload.return_value=True
         cpu=Mock(); backend.Llama.side_effect=[RuntimeError('GPU OOM'),cpu]
         runner=Runner()
-        with patch.dict('sys.modules',{'llama_cpp':backend}), patch('pathlib.Path.is_file',autospec=True,side_effect=lambda path: path.suffix == '.gguf'), \
+        with patch.dict('sys.modules',{'llama_cpp':backend}), patch('pathlib.Path.is_file',autospec=True,side_effect=lambda file: file.suffix == '.gguf'), \
              patch('runtime.vram_policy.choose_offload',return_value=OffloadPlan(gpu_layers=8)):
             runner.load('clarity')
         self.assertEqual([call.kwargs['n_gpu_layers'] for call in backend.Llama.call_args_list],[8,0])
@@ -173,7 +182,7 @@ class Contracts(unittest.TestCase):
         backend=Mock(); backend.llama_supports_gpu_offload.return_value=True
         gpu=Mock(); cpu=Mock(); backend.Llama.side_effect=[gpu,cpu]
         runner=Runner()
-        with patch.dict('sys.modules',{'llama_cpp':backend}), patch('pathlib.Path.is_file',autospec=True,side_effect=lambda path: path.suffix == '.gguf'), \
+        with patch.dict('sys.modules',{'llama_cpp':backend}), patch('pathlib.Path.is_file',autospec=True,side_effect=lambda file: file.suffix == '.gguf'), \
              patch('runtime.vram_policy.choose_offload',return_value=OffloadPlan(gpu_layers=8)), \
              patch.object(runner,'_gpu_memory_ok',return_value=False):
             runner.load('clarity')
@@ -210,7 +219,7 @@ class Contracts(unittest.TestCase):
 
 import unittest
 from unittest.mock import Mock
-from runtime.ai_service import *
+from runtime.ai_service import AITaskService, LlamaCppAdapter, ModelRegistry, SelectionTask, StubModelAdapter
 
 class ServiceTests(unittest.TestCase):
     def test_boundaries_and_roles_never_invoke_model(self):
@@ -222,7 +231,7 @@ class ServiceTests(unittest.TestCase):
             adapter.generate.assert_not_called()
             adapter.isAvailable.assert_not_called()
     def test_all_five_and_status(self):
-        for task in PROMPTS:
+        for task in list(MENU.values())[:5]:
             states = []
             service = AITaskService(StubModelAdapter())
             self.assertEqual(service.run(SelectionTask(task, 'selected'), 'EDITOR', status=states.append), 'Recorded response.')
@@ -278,11 +287,16 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.mode == 'malformed':
             self.wfile.write(b'data: not-json\n\n'); return
-        for text in ('Real ', 'socket stream.'):
-            self.wfile.write(('data: '+json.dumps({'choices':[{'delta':{'content':text}}]})+'\n\n').encode())
-            self.wfile.flush()
-        if self.mode != 'disconnect':
-            self.wfile.write(b'data: [DONE]\n\n')
+        try:
+            for text in ('Real ', 'socket stream.'):
+                self.wfile.write(('data: '+json.dumps({'choices':[{'delta':{'content':text}}]})+'\n\n').encode())
+                self.wfile.flush()
+            if self.mode != 'disconnect':
+                self.wfile.write(b'data: [DONE]\n\n')
+        except (BrokenPipeError, ConnectionResetError):
+            # Cancellation can close this socket before the last fixture chunk.
+            return
+
 
 class LoopbackTests(unittest.TestCase):
     @classmethod
@@ -390,7 +404,7 @@ class AutoOffloadTests(unittest.TestCase):
             entries+=string(name)+struct.pack('<IQIQ',1,8,0,offset)
         data=header+entries
         data+=b'\0'*((-len(data))%32)+b'\0'*96
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=ROOT) as folder:
             path=Path(folder)/'tiny.gguf'; path.write_bytes(data)
             self.assertEqual(tensor_layout(path),{'blocks':[32,32],'output_bytes':32})
 
@@ -421,7 +435,7 @@ print('All attempted socket connections blocked before network access')
         import local_ai
         source='The selected source must remain unchanged.'
         for error in (FileNotFoundError('Model unavailable'),RuntimeError('Model failed: OOM')):
-            with self.subTest(error=error), tempfile.TemporaryDirectory() as folder:
+            with self.subTest(error=error), tempfile.TemporaryDirectory(dir=ROOT) as folder:
                 document=Path(folder)/'document.tex'; document.write_text(source,encoding='utf-8')
                 runner=Mock(); runner.run.side_effect=error
                 captured=io.StringIO()
@@ -458,7 +472,7 @@ def preserves_literal_or_integer(literal,result):
 def quality_cases():
     """30 unique synthetic development prompts per task, never training data."""
     cases=[]
-    for task in TASKS:
+    for task in LEGACY_TASKS:
         for index,topic in enumerate(TOPICS):
             number=str(12+index)
             if task=='notes':
@@ -555,7 +569,7 @@ class QualityReviewTests(unittest.TestCase):
         cases=quality_cases()
         self.assertEqual(len(cases),150)
         self.assertEqual(len({case['id'] for case in cases}),150)
-        for task in TASKS:
+        for task in LEGACY_TASKS:
             self.assertEqual(len({case['text'] for case in cases if case['task']==task}),30)
 
     def test_word_edit_boundary(self):
@@ -585,7 +599,7 @@ def write_report(state):
         elif name=='NFR-07':
             rows=state.get('quality',[])
             complete=len(rows)==150 and all('ai_review' in row for row in rows)
-            accepted=all(sum(ai_usable(row) for row in rows if row['task']==task)>=24 for task in TASKS)
+            accepted=all(sum(ai_usable(row) for row in rows if row['task']==task)>=24 for task in LEGACY_TASKS)
             status=('PASS (single AI-assisted preliminary review; not two human ratings)' if accepted else 'FAIL: fewer than 24 usable outputs for at least one task') if complete else 'NOT VERIFIED: AI-assisted review incomplete'
         elif name=='NFR-04': status=state.get('performance',{}).get('status','NOT VERIFIED: revised numerical benchmark not completed')
         elif name=='NFR-06':
@@ -603,7 +617,7 @@ def write_report(state):
               'AUTOMATIC OFFLOAD NUMERICAL PERFORMANCE RESULTS',json.dumps(state.get('performance',{}),indent=2),
               'QUALITY AUTOMATIC CHECKS AND AI-ASSISTED PRELIMINARY RATINGS']
     lines += ['Integer preservation accepts equivalent English number words (12 = twelve). Reassessment retains initial literal-only results; model inputs/outputs are unchanged.']
-    for task in TASKS:
+    for task in LEGACY_TASKS:
         rows=[row for row in state.get('quality',[]) if row['task']==task]
         passed=sum(row['status']=='ok' and all(row.get('checks',{}).values()) for row in rows)
         ai_rated=sum('ai_review' in row for row in rows)
@@ -681,7 +695,7 @@ def record_environment(state):
                                system_ram_available_mib=memory.available//(1024*1024))
     state['environment']=environment
     models=state.setdefault('models',{})
-    for filename in sorted({model_for(task) for task in TASKS}):
+    for filename in sorted({model_for(task) for task in LEGACY_TASKS}):
         path=ROOT/filename
         if not path.exists():
             models[filename]={'available':False}; continue
@@ -783,7 +797,7 @@ def execute_performance():
 def execute_cpu_smoke():
     offline(); state=load_state(); rows=[]; runner=Runner(gpu_layers=0,max_tokens=256)
     try:
-        for task in TASKS:
+        for task in LEGACY_TASKS:
             case=next(case for case in quality_cases() if case['task']==task)
             start=time.perf_counter(); row={'task':task,'input':case['text']}
             try:
@@ -843,6 +857,7 @@ def reassess_saved_checks():
     print('Saved automatic checks reassessed; original results retained.')
 
 def main():
+    global REPORT
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--all',action='store_true',help='Unit tests + numerical 20-run benchmark + 150 prompts + CPU checks')
     parser.add_argument('--quality-worker',action='store_true',help=argparse.SUPPRESS)
@@ -852,7 +867,9 @@ def main():
     parser.add_argument('--reviewer',help='Record an independent human review by this reviewer name; resumes saved ratings')
     parser.add_argument('--recheck',action='store_true',help='Reassess saved outputs with current checks; retain original check results')
     parser.add_argument('--report-only',action='store_true')
+    parser.add_argument('--report', type=Path, default=REPORT, help='Write results to this file instead of the archived report')
     args=parser.parse_args()
+    REPORT=args.report.resolve()
     if args.recheck: reassess_saved_checks(); return
     if args.reviewer: record_reviews(args.reviewer); return
     if args.quality_worker: execute_quality(args.rerun_task); return
@@ -867,7 +884,7 @@ def main():
     passed=execute_units(state)
     if args.all and passed:
         for mode in ('--performance-worker','--quality-worker','--cpu-worker','--recheck'):
-            result=subprocess.run([sys.executable,str(Path(__file__).resolve()),mode],cwd=ROOT)
+            result=subprocess.run([sys.executable,str(Path(__file__).resolve()),mode,'--report',str(REPORT)],cwd=ROOT)
             if result.returncode: raise SystemExit(result.returncode)
     print(REPORT)
     print('Exit status reflects unit checks/execution only; individual FR/NFR acceptance is in the report.')
