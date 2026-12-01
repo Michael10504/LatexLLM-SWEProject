@@ -52,17 +52,49 @@ def validate(task, text):
     if len(text.split()) > 1000:
         raise ValueError('Selection exceeds 1,000 words. Please select a smaller selection.')
 
-PROTECTED = re.compile(r'\\begin\{(\w+\*?)\}.*?\\end\{\1\}|\$\$.*?\$\$|\$[^$\n]+\$|\\\[.*?\\\]|\\\(.*?\\\)|\\(?:cite\w*|ref|eqref|label)\*?(?:\[[^\]]*\])*\{[^}]*\}', re.S)
+# Everything matched here is hidden from the model and restored byte-for-byte afterwards,
+# so dollar signs, math and LaTeX symbols are never rewritten by a local AI task.
+# Order matters: escaped symbols (\$, \%) are matched before math, so "\$5 and \$10"
+# is not mistaken for inline math.
+PROTECTED = re.compile(
+    r'\\begin\{(\w+\*?)\}.*?\\end\{\1\}'                     # environments
+    r'|\\[$%&#_{}~^\\]'                                       # escaped symbols: \$ \% \& \# \_ \{ \} \~ \^ \\
+    r'|\$\$.*?\$\$'                                           # display math $$...$$
+    r'|\$(?=\S)(?:\\.|[^$\\\n])*?(?<=\S)\$(?!\d)'             # inline math $...$ (not "$5 and $10")
+    r'|\\\[.*?\\\]|\\\(.*?\\\)'                               # \[...\] and \(...\)
+    r'|\\(?:cite\w*|ref|eqref|label)\*?(?:\[[^\]]*\])*\{[^}]*\}'
+    r'|(?<!\\)%[^\n]*'                                        # LaTeX comments
+    r'|[$%&#_~^]+',                                           # any remaining bare symbol, e.g. "$5"
+    re.S)
+SYMBOLS = '$%&#_~^\\{}'
+TOKEN = re.compile(r'PROTECTEDSPAN(\d{4})END')
 
 def protect(text):
     spans = []
     def replace(match):
         token = f'PROTECTEDSPAN{len(spans):04d}END'
-        if token in text:
-            raise ValueError('Input contains a reserved protection token.')
         spans.append(match.group())
         return token
+    if 'PROTECTEDSPAN' in text:
+        raise ValueError('Input contains a reserved protection token.')
     return PROTECTED.sub(replace, text), spans
+
+def symbol_counts(text):
+    return {symbol: text.count(symbol) for symbol in SYMBOLS}
+
+def restore(text, spans, exact=True):
+    """Put protected spans back. With exact=True every span must appear exactly once."""
+    if exact and any(text.count(f'PROTECTEDSPAN{i:04d}END') != 1 for i in range(len(spans))):
+        raise ValueError('Model changed protected LaTeX, dollar signs or symbols; result discarded.')
+    def put_back(match):
+        index = int(match[1])
+        if index >= len(spans):
+            raise ValueError('Model invented a protection token; result discarded.')
+        return spans[index]
+    text = TOKEN.sub(put_back, text)
+    if 'PROTECTEDSPAN' in text:
+        raise ValueError('Model damaged a protection token; result discarded.')
+    return text
 
 class Runner:
     def __init__(self, context=4096, max_tokens=1024, gpu_layers=None):
@@ -198,10 +230,14 @@ class Runner:
         if notes is not None:
             text = '\n'.join(n['text'] for n in notes)
         self.load(task)
-        masked, spans = protect(text) if task in ('clarity', 'tone', 'grammar') else (text, [])
+        masked, spans = protect(text) if task in ('notes', 'outline', 'clarity', 'tone', 'grammar') else (text, [])
         user = masked + '\n/no_think'
         # Explicit Qwen3 ChatML template; suppress hidden reasoning at generation start.
         system = PROMPTS[task]
+        if spans and task in ('notes', 'outline'):
+            system += (' The passage contains PROTECTEDSPAN tokens standing for math, dollar signs '
+                       'or LaTeX symbols. Copy any token you use exactly as written; never write '
+                       'dollar signs or LaTeX symbols yourself.')
         demonstration = ''
         if task == 'tone':
             demonstration = ('<|im_start|>user\nI tested the method on 20 samples, but I am not sure it works in other settings.<|im_end|>\n'
@@ -244,14 +280,18 @@ class Runner:
             return ''.join(lines)
         if task == 'tone':
             check_academic_voice(output)
-        for i, span in enumerate(spans):
-            token = f'PROTECTEDSPAN{i:04d}END'
-            if output.count(token) != 1:
-                raise ValueError('Model changed protected LaTeX; result discarded.')
-            output = output.replace(token, span)
+        if task in ('clarity', 'tone', 'grammar'):
+            output = restore(output, spans)
+            # Final guarantee: the rewrite holds exactly the same dollar signs and symbols.
+            if symbol_counts(output) != symbol_counts(text):
+                raise ValueError('Model changed dollar signs or LaTeX symbols; result discarded.')
         if task in ('notes', 'outline'):
             clean = re.sub(r'^```(?:json)?\s*|\s*```$', '', output.strip())
-            obj = json.loads(clean)
+            # Restore inside the parsed strings so backslashes in spans cannot break the JSON.
+            obj = json.loads(clean, object_hook=lambda d: {
+                k: [restore(x, spans, exact=False) if isinstance(x, str) else x for x in v]
+                if isinstance(v, list) else restore(v, spans, exact=False) if isinstance(v, str) else v
+                for k, v in d.items()})
             key, field = ('groups', 'notes') if task == 'notes' else ('sections', 'subsections')
             if not isinstance(obj, dict) or set(obj) != {key} or not isinstance(obj[key], list) or not obj[key]:
                 raise ValueError(f'Invalid {task} structure.')
