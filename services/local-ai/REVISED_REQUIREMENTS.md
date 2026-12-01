@@ -1,0 +1,11 @@
+# Local AI acceptance requirements
+
+Scope: the standalone local AI runtime and CLI in this folder.
+
+- **FR-03.1** The CLI shall expose exactly eight tasks: organize notes, section outline, clarity rewrite, academic tone, grammar, LaTeX table, figure caption and LaTeX syntax repair. Qwen3-4B Q4_K_M is the only permitted model in the runtime registry. Deterministic parsing and repairs may bypass inference.
+- **FR-03.2** Tasks 1–7 shall consume only selected text, reject empty or whitespace-only selections and reject selections above 1,000 words before inference. Task 6 shall return a LaTeX tabular fragment. Task 7 shall return a LaTeX caption from a selected figure environment or description.
+- **FR-03.3** Task 8 shall use the latest supplied compile log regardless of selection and propose a change to the first reported error's source line. A missing log shall prompt compilation. A clean log shall report no errors. Neither path invokes the model. The user supplies the affected source file, and the runtime returns a proposal.
+- **FR-03.7** Runtime/model failure shall report an error and preserve source files. The runtime never writes a proposal into the source file.
+- **NFR-04** Record a cold first-text observation and at least three warm first-text and completion observations with the model and offload configuration identified. Record a timed 150-word clarity rewrite. This revision uses measured performance reporting as the acceptance criterion.
+- **NFR-06** Limit context to 4,096 tokens and admit GPU layers only when their estimated use fits the 1,430 MiB budget and 256 MiB free-device reserve. Use CPU fallback for unavailable telemetry/backend or unsafe GPU loading. Verify the admission and fallback policy with controlled cases and report the real run's selected configuration.
+- **NFR-07** Verify output structure and source safety with deterministic acceptance fixtures and real Qwen smoke cases. Compile a generated table and caption in controlled documents. For the repair fixture, show that the original fails and the proposed source compiles without the reported error. These are functional output checks, with semantic quality review outside this acceptance scope.
