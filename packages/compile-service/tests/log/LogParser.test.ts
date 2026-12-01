@@ -67,6 +67,12 @@ describe('LogParser on real pdfTeX logs (fixtures/logs)', () => {
 });
 
 describe('LogParser edge cases', () => {
+  it('strips the /jobs/<jobId>/ prefix of the per-job snapshot', () => {
+    expect(parseLatexLog('/jobs/12-ab34cd/chapters/a.tex:7: Missing $ inserted.\nl.7 x\n')).toEqual([
+      { level: 'ERROR', file: 'chapters/a.tex', line: 7, message: 'Missing $ inserted.' },
+    ]);
+  });
+
   it('strips /work/ and ./ prefixes', () => {
     expect(parseLatexLog('/work/chapters/a.tex:12: Missing $ inserted.\nl.12 x\n')).toEqual([
       { level: 'ERROR', file: 'chapters/a.tex', line: 12, message: 'Missing $ inserted.' },

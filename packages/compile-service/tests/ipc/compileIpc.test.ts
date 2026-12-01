@@ -29,7 +29,7 @@ const projects = new Map([['p1', { id: 'p1', rootDir: '/proj/p1' }]]);
 const resolve = (id: string) => projects.get(id);
 
 describe('Step 8 IPC', () => {
-  it('registers exactly the five ws3 channels and removes them again', () => {
+  it('registers exactly the ws3 channels (incl. getFirstError, validatePatch, cancelValidation) and removes them again', () => {
     const { ipcMain, handlers } = fakeIpc();
     const off = registerCompileIpc(ipcMain, new StubCompileService(1), resolve);
     expect([...handlers.keys()].sort()).toEqual(Object.values(WS3_CHANNELS).sort());
@@ -107,5 +107,62 @@ describe('Step 8 IPC', () => {
     await expect(api.resolveLogClick('p1', { level: 'ERROR', file: '../../etc/passwd', line: 1, message: 'x' })).resolves.toEqual({ kind: 'not-clickable' });
     await expect(ipcRenderer.invoke(WS3_CHANNELS.resolveLogClick, 'p1', 'not an entry')).rejects.toThrow('Invalid log entry');
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('getFirstError: passes the project id to the backend and returns its context', async () => {
+    const ctx = { projectId: 'p1', message: 'm', file: 'main.tex', line: 2, contextLines: ['a'], contextStartLine: 2, errorLineIndex: 0, errorCount: 1, stale: false, compiledAt: 1 };
+    const backend = { compile: jest.fn(), getLatestLog: jest.fn(), getFirstError: jest.fn(() => ctx) } as unknown as CompileBackend;
+    const { ipcMain, ipcRenderer } = fakeIpc();
+    registerCompileIpc(ipcMain, backend, resolve);
+    await expect(createCompileApi(ipcRenderer).getFirstError('p1')).resolves.toEqual(ctx);
+    expect(backend.getFirstError).toHaveBeenCalledWith('p1');
+  });
+
+  it('getFirstError: null for a backend without getFirstError', async () => {
+    const backend = { compile: jest.fn(), getLatestLog: jest.fn() } as unknown as CompileBackend;
+    const { ipcMain, ipcRenderer } = fakeIpc();
+    registerCompileIpc(ipcMain, backend, resolve);
+    const api = createCompileApi(ipcRenderer);
+    await expect(api.getFirstError('p1')).resolves.toBeNull();
+  });
+
+  it('getFirstError: an unknown project rejects when the backend supports it', async () => {
+    const backend = { compile: jest.fn(), getLatestLog: jest.fn(), getFirstError: jest.fn(() => null) } as unknown as CompileBackend;
+    const { ipcMain, ipcRenderer } = fakeIpc();
+    registerCompileIpc(ipcMain, backend, resolve);
+    await expect(createCompileApi(ipcRenderer).getFirstError('nope')).rejects.toThrow();
+    expect(backend.getFirstError).not.toHaveBeenCalled();
+  });
+
+  const okResult = { status: 'SUCCESS' as const, compilesCleanly: true, errors: [], newErrors: [], durationMs: 1 };
+
+  it('validatePatch: resolves the project in main, passes file + full text, returns the result', async () => {
+    const backend = { compile: jest.fn(), getLatestLog: jest.fn(), validateProposedPatch: jest.fn(async () => okResult), cancelValidation: jest.fn(async () => undefined) } as unknown as CompileBackend;
+    const { ipcMain, ipcRenderer } = fakeIpc();
+    registerCompileIpc(ipcMain, backend, resolve);
+    const api = createCompileApi(ipcRenderer);
+    await expect(api.validatePatch('p1', 'main.tex', 'NEW TEXT')).resolves.toEqual(okResult);
+    expect(backend.validateProposedPatch).toHaveBeenCalledWith({ id: 'p1', rootDir: '/proj/p1' }, 'main.tex', 'NEW TEXT');
+    await api.cancelValidation('p1');
+    expect(backend.cancelValidation).toHaveBeenCalledWith('p1');
+  });
+
+  it('validatePatch: the renderer sends only id + relative path + text; non-strings are refused, unknown project rejects', async () => {
+    const backend = { compile: jest.fn(), getLatestLog: jest.fn(), validateProposedPatch: jest.fn(async () => okResult) } as unknown as CompileBackend;
+    const { ipcMain, ipcRenderer } = fakeIpc();
+    registerCompileIpc(ipcMain, backend, resolve);
+    await expect(ipcRenderer.invoke(WS3_CHANNELS.validatePatch, 'p1', { path: '/etc/passwd' }, 'x')).resolves.toMatchObject({ status: 'INVALID_REQUEST', compilesCleanly: false });
+    await expect(ipcRenderer.invoke(WS3_CHANNELS.validatePatch, 'p1', 'main.tex', 42)).resolves.toMatchObject({ status: 'INVALID_REQUEST' });
+    await expect(ipcRenderer.invoke(WS3_CHANNELS.validatePatch, 'nope', 'main.tex', 'x')).rejects.toThrow('Unknown project');
+    expect(backend.validateProposedPatch).not.toHaveBeenCalled();
+  });
+
+  it('validatePatch: a backend without validation answers SANDBOX_UNAVAILABLE so Accept stays locked', async () => {
+    const backend = { compile: jest.fn(), getLatestLog: jest.fn() } as unknown as CompileBackend;
+    const { ipcMain, ipcRenderer } = fakeIpc();
+    registerCompileIpc(ipcMain, backend, resolve);
+    const api = createCompileApi(ipcRenderer);
+    await expect(api.validatePatch('p1', 'main.tex', 'x')).resolves.toMatchObject({ status: 'SANDBOX_UNAVAILABLE', compilesCleanly: false });
+    await expect(api.cancelValidation('p1')).resolves.toBeUndefined();
   });
 });

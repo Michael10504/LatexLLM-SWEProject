@@ -119,7 +119,7 @@ export function nearestRank(values: number[], p: number): number {
 
 async function main(): Promise<number> {
   const runner = new SandboxRunner(undefined, { logger: { warn: console.warn, debug: () => {} } });
-  const svc = new DockerCompileService({ cacheDir: path.join(OUT, 'cache'), sandbox: runner, benchmark: true });
+  const svc = new DockerCompileService({ cacheDir: path.join(OUT, 'cache'), sandbox: runner, benchmark: true, debounceMs: 0 });
   const project = { id: 'nfr03-bench', rootDir: DOC };
 
   const doc = makeDocument();
@@ -142,8 +142,27 @@ async function main(): Promise<number> {
   // Warm: 1 warm-up, then the measured runs, all forced full builds (-g).
   await once('warmup', 0);
   for (let i = 1; i <= WARM_RUNS; i++) await once('warm', i);
+  // Warm under load (PDF: "20-run p95 ... under load"): each measured build runs while a shadow validation of the
+  // same document (TR-01.1) is compiling in its own job next to it.
+  const mainTex = fs.readFileSync(path.join(DOC, 'main.tex'), 'utf8');
+  for (let i = 1; i <= WARM_RUNS; i++) {
+    const shadow = svc.validateProposedPatch(project, 'main.tex', `${mainTex}\n% load ${i}\n`);
+    await once('loaded', i);
+    await shadow;
+  }
+  // Five simultaneous requests (different projects, 2 slots): wall time until all five finished.
+  const five = Array.from({ length: 5 }, (_, i) => ({ id: `nfr03-five-${i}`, rootDir: DOC }));
+  const fiveStart = Date.now();
+  const fiveResults = await Promise.all(five.map((p) => svc.compile(p)));
+  const fiveMs = Date.now() - fiveStart;
+  console.log(`5 simultaneous: ${(fiveMs / 1000).toFixed(2)} s  ${fiveResults.map((r) => r.status).join(',')}`);
   await runner.stop(project.id);
+  for (const p of five) await runner.stop(p.id);
 
+  const loaded = rows.filter((r) => r.kind === 'loaded').map((r) => r.ms);
+  const loadedP95 = nearestRank(loaded, 95);
+  const loadedPass = loadedP95 <= WARM_TARGET_MS;
+  const fivePass = fiveResults.every((r) => r.status === 'SUCCESS');
   const warm = rows.filter((r) => r.kind === 'warm').map((r) => r.ms);
   const cold = rows.filter((r) => r.kind === 'cold').map((r) => r.ms);
   const p95 = nearestRank(warm, 95);
@@ -169,6 +188,8 @@ async function main(): Promise<number> {
     '| --- | --- | --- | --- | --- | --- |',
     `| Warm build | ${warm.length} | ${(med(warm) / 1000).toFixed(2)} s | p95 ${(p95 / 1000).toFixed(2)} s | p95 ≤ 10 s | ${warmPass ? 'PASS' : '**FAIL**'} |`,
     `| Cold start + build | ${cold.length} | ${(med(cold) / 1000).toFixed(2)} s | max ${(coldMax / 1000).toFixed(2)} s | ≤ 20 s | ${coldPass ? 'PASS' : '**FAIL**'} |`,
+    `| Warm build under load (a shadow validation runs next to it) | ${loaded.length} | ${(med(loaded) / 1000).toFixed(2)} s | p95 ${(loadedP95 / 1000).toFixed(2)} s | p95 ≤ 10 s | ${loadedPass ? 'PASS' : '**FAIL**'} |`,
+    `| 5 simultaneous compile requests (2 slots) | 5 | n/a | wall ${(fiveMs / 1000).toFixed(2)} s | all SUCCESS, separate PDFs | ${fivePass ? 'PASS' : '**FAIL**'} |`,
     '',
     `Raw timings: \`nfr03-${stamp}.csv\`.`,
     '',
@@ -176,7 +197,7 @@ async function main(): Promise<number> {
   fs.writeFileSync(path.join(RESULTS, `nfr03-${stamp}.md`), md);
   console.log(`\nWarm p95 ${(p95 / 1000).toFixed(2)} s (${warmPass ? 'PASS' : 'FAIL'}), cold max ${(coldMax / 1000).toFixed(2)} s (${coldPass ? 'PASS' : 'FAIL'})`);
   console.log(`Results: docs/benchmarks/nfr03-${stamp}.md`);
-  return warmPass && coldPass ? 0 : 1;
+  return warmPass && coldPass && loadedPass && fivePass ? 0 : 1;
 }
 
 if (require.main === module) {

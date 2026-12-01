@@ -8,14 +8,14 @@ const good = {
     CapDrop: ['ALL'], SecurityOpt: ['no-new-privileges'], Privileged: false,
     Tmpfs: { '/build': 'rw,size=500m,mode=1777', '/tmp': 'rw,size=64m,mode=1777' },
   },
-  Mounts: [{ Type: 'bind', Destination: '/work', RW: false }],
+  Mounts: [{ Type: 'bind', Destination: '/jobs', RW: false }],
 };
 const probes = { shellEscape: 'f\n', uid: '1000\n', netInterfaces: 'lo\n' };
 
 describe('Step 14 inspect checklist', () => {
   it('passes every check for a container started with the fixed command', () => {
     const items = evaluateContainer(good, probes);
-    expect(items).toHaveLength(18);
+    expect(items).toHaveLength(19);
     expect(items.filter((i) => !i.pass)).toEqual([]);
   });
 
@@ -26,7 +26,7 @@ describe('Step 14 inspect checklist', () => {
     ['rootfs', { HostConfig: { ...good.HostConfig, ReadonlyRootfs: false } }],
     ['capdrop', { HostConfig: { ...good.HostConfig, CapDrop: null } }],
     ['build-tmpfs', { HostConfig: { ...good.HostConfig, Tmpfs: { '/build': 'rw,size=5g' } } }],
-    ['work-ro', { Mounts: [{ Type: 'bind', Destination: '/work', RW: true }] }],
+    ['jobs-ro', { Mounts: [{ Type: 'bind', Destination: '/jobs', RW: true }] }],
     ['user', { Config: { ...good.Config, User: '' } }],
   ])('flags a wrong %s', (id, patch) => {
     const items = evaluateContainer({ ...good, ...patch }, probes);
@@ -47,7 +47,7 @@ describe('Step 14 inspect checklist', () => {
 
   it('renders a markdown table', () => {
     const md = checklistMarkdown(evaluateContainer(good, probes));
-    expect(md.split('\n')).toHaveLength(20);
+    expect(md.split('\n')).toHaveLength(21);
     expect(md).toContain('| network | FR-02.4 | No network | NetworkMode = none | none | PASS |');
   });
 });

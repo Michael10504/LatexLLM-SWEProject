@@ -1,0 +1,14 @@
+kind,run,duration_ms,status
+cold,1,10077,SUCCESS
+cold,2,9502,SUCCESS
+warmup,0,8772,SUCCESS
+warm,1,8665,SUCCESS
+warm,2,8811,SUCCESS
+warm,3,8543,SUCCESS
+warm,4,8737,SUCCESS
+warm,5,8625,SUCCESS
+loaded,1,9664,SUCCESS
+loaded,2,9124,SUCCESS
+loaded,3,9070,SUCCESS
+loaded,4,9185,SUCCESS
+loaded,5,9030,SUCCESS

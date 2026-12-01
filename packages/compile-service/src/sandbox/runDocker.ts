@@ -17,7 +17,7 @@ export interface RunOpts {
   timeoutMs?: number;
   /** Kill the client if stdout grows past this (default 200 MB). */
   maxStdoutBytes?: number;
-  /** Aborting kills the local docker client only. Use SandboxRunner.killTex to stop TeX inside the container. */
+  /** Aborting kills the local docker client only. Use SandboxRunner.killJob to stop TeX inside the container. */
   signal?: AbortSignal;
 }
 

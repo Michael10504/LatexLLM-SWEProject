@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { assertBuildPath, containerName, normalizeForDocker, resolveProjectDir } from '../../src/sandbox/paths';
+import { assertBuildPath, assertJobId, containerName, newJobId, normalizeForDocker, projectKey, resolveInside, resolveProjectDir, resolveProjectRoot } from '../../src/sandbox/paths';
 import { ProjectInvalidError } from '../../src/sandbox/errors';
 
 describe('normalizeForDocker', () => {
@@ -77,5 +77,51 @@ describe('assertBuildPath', () => {
     expect(() => assertBuildPath('/build/../etc/passwd')).toThrow(ProjectInvalidError);
     expect(() => assertBuildPath('/work/main.tex')).toThrow(ProjectInvalidError);
     expect(() => assertBuildPath('/build/a;rm -rf /')).toThrow(ProjectInvalidError);
+  });
+});
+
+describe('per-job path helpers', () => {
+  it('projectKey is a safe folder name and differs for ids that sanitize alike', () => {
+    expect(projectKey('3f2a-uuid')).toMatch(/^3f2a-uuid-[0-9a-f]{8}$/);
+    expect(projectKey('My Project/../x')).toMatch(/^[a-z0-9_.-]+-[0-9a-f]{8}$/);
+    expect(projectKey('My Project/../x')).not.toContain('/');
+    expect(projectKey('a b')).not.toBe(projectKey('a-b'));
+    expect(projectKey('a b')).toBe(projectKey('a b'));
+  });
+  it('projectKey never starts with a dot or dash and rejects an empty id', () => {
+    expect(projectKey('..')).toMatch(/^p-[0-9a-f]{8}$/);
+    expect(projectKey('-rf')).toMatch(/^rf-[0-9a-f]{8}$/);
+    expect(() => projectKey('')).toThrow(ProjectInvalidError);
+  });
+  it('newJobId is [a-z0-9-], unique, and passes assertJobId', () => {
+    const ids = new Set(Array.from({ length: 200 }, (_, i) => newJobId(i)));
+    expect(ids.size).toBe(200);
+    for (const id of ids) {
+      expect(id).toMatch(/^\d+-[0-9a-f]{6}$/);
+      expect(() => assertJobId(id)).not.toThrow();
+    }
+  });
+  it('assertJobId rejects anything that could escape a folder or a pkill pattern', () => {
+    for (const bad of ['', '..', '../a', 'a/b', 'a\\b', 'A', 'a b', 'a.b', 'a;b', '$(x)', '-a', 'a'.repeat(65)]) {
+      expect(() => assertJobId(bad)).toThrow(ProjectInvalidError);
+    }
+  });
+  it('resolveInside allows files under the root and refuses everything that escapes it', () => {
+    const root = path.resolve('/tmp/root');
+    expect(resolveInside(root, 'main.tex')).toBe(path.join(root, 'main.tex'));
+    expect(resolveInside(root, 'a/b/c.tex')).toBe(path.join(root, 'a/b/c.tex'));
+    expect(resolveInside(root, 'a/../b.tex')).toBe(path.join(root, 'b.tex'));
+    for (const bad of ['', '.', '..', '../x', 'a/../../x', '/etc/passwd', 'x\0y']) expect(resolveInside(root, bad)).toBeNull();
+  });
+  it('resolveProjectRoot returns the real native path, and checks main.tex first (C10)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ltx-root-'));
+    try {
+      expect(() => resolveProjectRoot(dir)).toThrow(/main\.tex not found/);
+      fs.writeFileSync(path.join(dir, 'main.tex'), 'x');
+      expect(resolveProjectRoot(dir)).toBe(fs.realpathSync.native(dir));
+      expect(() => resolveProjectRoot(path.join(dir, 'missing'))).toThrow(/not found/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

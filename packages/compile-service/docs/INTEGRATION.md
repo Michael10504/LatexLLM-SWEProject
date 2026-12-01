@@ -24,7 +24,7 @@ Docker or model/provider dependencies, while keeping normal authentication.
 | Layer | Member 2 (WS2) | WS-3 |
 | --- | --- | --- |
 | Renderer | `renderer.ts` (login, project overlay, CodeMirror editor, auto-save; sets `window.EditorView`, fires `app:projectOpened`/`app:projectClosed`) | `apps/desktop/src/renderer/ws3/compilePanel.ts` → `dist/renderer/ws3.js` (esbuild, ES module): Compile/Cancel, status + timer, Outdated banner, clickable log, pdf.js preview; `apps/desktop/src/renderer/ws3.css` |
-| Preload | `window.electronAPI` | `window.ws3` (`compile`, `cancel`, `getLatestLog`, `getPdf`, `resolveLogClick`, `info`, `projectOpened`) |
+| Preload | `window.electronAPI` | `window.ws3` (`compile`, `cancel`, `getLatestLog`, `getFirstError`, `validatePatch`, `cancelValidation`, `getPdf`, `resolveLogClick`, `info`, `projectOpened`) |
 | Main | `FileStore`, `ProjectRepository` (+ `getProject(id)`) | `apps/desktop/src/main/ws3.ts` `registerWs3(ipcMain, { cacheDir, resolveProject })` |
 | Package | | `@latexllm/compile-service` (`DockerCompileService`, `SandboxRunner`, `LogParser`, `registerCompileIpc`) |
 
@@ -55,6 +55,17 @@ window.EditorView = {
 ```
 
 Auto-save writes to the file currently shown (`activeFile`), not always `main.tex`.
+
+## 4b. Error context and per-job isolation (2026-11-26)
+
+`window.ws3.getFirstError(projectId)` returns the first compile error with ±5 source lines (`CompileErrorContext`, or `null`);
+`stale` is true if the file changed since that compile. Each compile now runs in its own read-only snapshot (`/jobs/<jobId>`)
+with its own output folder, so parallel/shadow compiles cannot affect each other.
+
+`window.ws3.validatePatch(projectId, targetFile, patchedContent)` (TR-01.1) test-compiles the FULL new text of one `.tex/.bib/.sty`
+file in a throw-away job and returns `{ status, compilesCleanly, errors, newErrors, durationMs }`. It never changes the project,
+the last good PDF, the latest log or the Outdated state. Keep Accept locked unless `compilesCleanly` is true.
+`window.ws3.cancelValidation(projectId)` stops running validations. Details: `ws3-status-2026-11-26.md`.
 
 ## 5. Integration boundaries
 
