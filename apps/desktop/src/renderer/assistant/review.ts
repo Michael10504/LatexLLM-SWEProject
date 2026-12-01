@@ -50,12 +50,15 @@ export function installReview(container: HTMLElement) {
         element.onclick = action;
         return element;
     }
-    return { clear, show(snapshot: Snapshot, output: string, validate?: (candidate: string) => Promise<boolean>) {
+    return { clear, show(snapshot: Snapshot, output: string, validate?: (candidate: string) => Promise<boolean>, replaceSelection = false) {
         clear();
         source = snapshot;
         const hash = (text: string) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
         const sourceHash = hash(snapshot.document);
-        const edits = hunks(snapshot.text, output, snapshot.from);
+        // Replace the whole selection as one change (table task), otherwise diff word by word.
+        const edits = replaceSelection
+            ? [{from: snapshot.from, to: snapshot.from + snapshot.text.length, insert: output, removed: snapshot.text}]
+            : hunks(snapshot.text, output, snapshot.from);
         if (!edits.length) { container.textContent = 'No changes proposed.'; return; }
         const choices = edits.map(edit => {
             const row = document.createElement('fieldset');

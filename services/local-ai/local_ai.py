@@ -304,6 +304,20 @@ class Runner:
             output = json.dumps(obj, ensure_ascii=False, indent=2)
         return output
 
+def as_points(task, output):
+    """Render the validated notes/outline JSON as readable points for the editor.
+
+    Runner.run keeps returning JSON so the evaluation scripts can check structure;
+    the desktop worker shows this plain-text form instead.
+    """
+    if task not in ('notes', 'outline'):
+        return output
+    key, field = ('groups', 'notes') if task == 'notes' else ('sections', 'subsections')
+    blocks = []
+    for section in json.loads(output)[key]:
+        blocks.append('\n'.join([section['heading'].strip()] + [f'- {point.strip()}' for point in section[field]]))
+    return '\n\n'.join(blocks) + '\n'
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--context', type=int, default=4096)

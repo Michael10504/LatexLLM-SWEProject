@@ -1,0 +1,28 @@
+# Three-slide local-AI presentation
+
+## Slide 1
+
+Replaces old slides 5 and 10. Current FR-03.1: five named tasks. FR-03.2: actual selection only; empty/whitespace input rejected before model invocation. FR-03.3 deferred with Task 8. FR-03.4: device-only inference via private IPC independent of Local Only. FR-03.5: reject more than 1,000 words, while token-context validation remains separate. FR-03.6: removed from required standalone acceptance at user request but streaming/cancel remain optional implemented features. FR-03.7: error, discarded output and source preservation. Pipeline: editor snapshot, typed preload, main identity/project/role/word checks, Python validation, Runner/prompt, request-ID token frames, read-only proposal. Shared model: Qwen3-4B Q4_K_M; optional outline specialist with shared fallback. NFR-04 order: warm first-token p95 <=15 s, median generation >=2 tokens/s, exact 150-word rewrite p95 <=60 s, cold first-token <=30 s; >=20 warm measured runs excluding warmup. NFR-06 uses 1,430 MiB conservative admission and 256 MiB headroom, not a driver-enforced cap. NFR-07 single AI-assisted review is provisional and cannot establish original two-human acceptance. Requirement changes are not themselves test execution. Historical report PASS headings conflict with later cold/quality evidence; no blanket acceptance claim is made. SRS LAI-SRS-1.1 and SDD LAI-SDD-1.1 preserve old/new wording and reasons.
+
+Sources:
+D:\Fall 2026\software engineering\proj\LatexLLM-SWEProject\deliverables\sprint1\SRS_Local_AI_Current_Requirements.md
+D:\Fall 2026\software engineering\proj\LatexLLM-SWEProject\deliverables\sprint1\SDD_Local_AI_Design_Changes.md
+D:\Fall 2026\software engineering\proj\LatexLLM-SWEProject\services\local-ai\requirements_report.txt
+
+## Slide 2
+
+Replaces old slide 6 with additional procedure detail. Formal method: requirements-based equivalence partitioning, boundary-value analysis, decision tables, state-transition testing, fault injection and isolation checks. Cases LAI-T01 to T03: for each task, provide empty/whitespace, exactly 1,000 words and exactly 1,001; mock Runner.load or adapter.generate/isAvailable and assert zero calls on rejected input. At 1,000 words only the word gate passes, not a guarantee of token capacity. LAI-T04/T05: iterate five task templates with ONLY SELECTED fixture text; compare forwarded input/status transitions; pair valid input with VIEWER versus authorized roles and verify rejection before model access. LAI-T06: emit a partial chunk, cancel, assert empty staged preview, ignore late chunks/results, then make another request and assert recovery; source snapshot remains unchanged. LAI-T07/T10: inject unavailable/OOM-style exceptions and failed GPU loading; assert clear error/discard/source equality and CPU retry where specified. These are injected faults, not a physical OOM certificate. LAI-T08: enable offline guard, attempt connect/connect_ex/create_connection toward local and external destinations, expect errors; proves Python code paths, not an OS firewall. LAI-T09: mock telemetry, backend support and known GGUF layout; assert largest estimated layer fit, reduced fit for reduced free memory, CPU fallback for unknown telemetry/backend, <=4,096 context. Active IPC uses actual subprocess tests and UI fixtures; older loopback adapter fixtures are separate coverage. Commands: python -m unittest discover -s services/local-ai -p test_requirements.py; npm test for panel/IPC; npm run test:desktop for integrated behavior. Full traceability and limits are in the CSV. No new run was performed for this slide revision.
+
+Sources:
+D:\Fall 2026\software engineering\proj\LatexLLM-SWEProject\services\local-ai\test_requirements.py
+D:\Fall 2026\software engineering\proj\LatexLLM-SWEProject\deliverables\sprint1\Formal_Test_Cases_and_Results.csv
+D:\Fall 2026\software engineering\proj\LatexLLM-SWEProject\docs\VERIFICATION.md
+
+## Slide 3
+
+Combines old slides 7 and 9, now exclusively local AI. Real model probe: input The results is preliminary.; output The results are preliminary. Used Qwen3-4B Q4_K_M on actual GTX 1650 4 GB with a 1.5 GB admission budget and 14/37 GPU layers. Worker measured first-text delay at 31.0 s cold and 1.0 s warm; total request times 32.886 and 3.808 s. One pair is neither a p95 nor >=20 warm runs nor a 150-word rewrite. The cold observation exceeds the revised 30 s goal. NFR-06 policy checks passed but physical 2 GB all-task peak-memory acceptance is not established. NFR-07: 30 prompts per task, 150 total, >=24/30 per task with <=10% edits. Single AI-assisted ratings remain provisional; a historical notes section records 23/30 and conflicts with PASS headings. Thus no aggregate quality pass is asserted. What went well: isolated runtime/fixtures and warm model reuse. Improve cold starts and one consistent revision/evidence register. Proposed next-sprint owners: Member 4 implements Tasks 6/7 selected-text table/caption generation and Task 8 first-error compile-log fixes with compile owner; Member 4 records >=20-run metrics and all-task peak logs; Member 5 plus independent reviewer supplies human ratings; UI/compile owners add missing/clean-log tests and sandbox test-compile/diff accept/undo as agreed. No dates or completed review meeting are invented.
+
+Sources:
+D:\Fall 2026\software engineering\proj\LatexLLM-SWEProject\docs\VERIFICATION.md
+D:\Fall 2026\software engineering\proj\LatexLLM-SWEProject\services\local-ai\requirements_report.txt
+D:\Fall 2026\software engineering\proj\LatexLLM-SWEProject\deliverables\sprint1\Sprint_Backlog_and_Retrospective.md

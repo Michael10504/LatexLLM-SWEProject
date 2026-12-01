@@ -65,7 +65,7 @@ export function mountAssistant(): void {
         cancel.hidden = !running; progress.hidden = !running;
         if (state.status === 'completed' && selection) review.show(selection, state.output, ['table','caption','latex'].includes(taskId)
             ? candidate => window.ws3.validateProposal(selection!.projectId!, selection!.file, candidate)
-            : undefined);
+            : undefined, taskId === 'table');
         original.value = state.original; output.value = state.output;
         status.textContent = state.message; status.dataset.state = state.status;
         refresh();
@@ -91,7 +91,8 @@ export function mountAssistant(): void {
                 compileLog = snapshot.file + ':' + error.line + ': ' + error.message;
                 selection = {...snapshot, from: 0, text: snapshot.document};
             } catch (error) { if (version === requestVersion) status.textContent = String(error); return; }
-        } else if (task === 'table' || task === 'caption') {
+        } else if (task === 'caption') {
+            // A caption is added after the figure; a table replaces the selected data (see review.show).
             selection = {...snapshot, from: snapshot.from + snapshot.text.length, text: ''};
         }
         void controller.run(task, { selection: snapshot.text, compileLog });
