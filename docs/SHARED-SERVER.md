@@ -152,27 +152,16 @@ Check it with `echo $env:LTX_SERVER_URL` in the new window.
 
 ### 3. Start the app and register
 
-**Teammates:**
-
 ```powershell
-python scripts/run.py
+python scripts/run.py --shared
 ```
 
-`run.py` still starts a local server too. That's harmless: the app uses
-`LTX_SERVER_URL`. Accounts live on each server, so **register a new account** on
-the shared server, even if you had one locally.
-
-**The host** must start only the app, because the `--server-only` window already
-holds port 3443 and `run.py` would start a second server that fails and takes
-the app down with it:
-
-```powershell
-npm run start:desktop
-```
-
-The host keeps their existing account: the shared server *is* their server.
-`start:desktop` does not rebuild, so run `npm run build` first after pulling
-code changes.
+This builds and opens only the app, connected to the address saved in step 2
+(or pass it directly: `python scripts/run.py --shared https://<address>`). It
+does not start a local server, so the host can use it while their
+`--server-only` window keeps running. Accounts live on each server, so
+teammates **register a new account** on the shared server. The host keeps their
+existing account: the shared server *is* their server.
 
 ### 4. Share and join
 

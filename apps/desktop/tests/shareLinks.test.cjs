@@ -22,6 +22,44 @@ test('a Windows launcher missing LTX_SERVER_URL uses the saved server for share 
     }
 });
 
+/** Runs desktopServerUrl with this LTX_SERVER_URL and a mocked registry answer. */
+function resolveWith(t, env, registry = '') {
+    const previous = process.env.LTX_SERVER_URL;
+    t.mock.method(require('node:child_process'), 'execFileSync', () => {
+        if (!registry) throw new Error('ERROR: The system was unable to find the specified registry key or value.');
+        return registry;
+    });
+    try {
+        if (env === undefined) delete process.env.LTX_SERVER_URL;
+        else process.env.LTX_SERVER_URL = env;
+        return desktopServerUrl();
+    } finally {
+        if (previous === undefined) delete process.env.LTX_SERVER_URL;
+        else process.env.LTX_SERVER_URL = previous;
+    }
+}
+
+test('the server address is normalised to its origin', t => {
+    assert.equal(resolveWith(t, 'https://team.example.org/'), 'https://team.example.org');
+    assert.equal(resolveWith(t, '  https://team.example.org/a/b?c=1  '), 'https://team.example.org');
+    assert.equal(resolveWith(t, 'http://127.0.0.1:3443'), 'http://127.0.0.1:3443');
+    assert.equal(resolveWith(t, undefined), 'http://127.0.0.1:3443');   // nothing saved: the local server
+    assert.equal(resolveWith(t, '   '), 'http://127.0.0.1:3443');
+});
+
+test('a mistyped server address is refused with a clear message instead of failing silently', t => {
+    for (const bad of ['showbiz-unearned-calzone.ngrok-free.dev', 'ftp://team.example.org', 'javascript:alert(1)',
+        'file:///C:/x', 'https://user:pw@team.example.org', 'not a url']) {
+        assert.throws(() => resolveWith(t, bad), /LTX_SERVER_URL is not a valid server address.*https:\/\//, bad);
+    }
+});
+
+test('the saved address is read whether Windows stored it as REG_SZ or REG_EXPAND_SZ', {skip: process.platform !== 'win32'}, t => {
+    assert.equal(resolveWith(t, undefined, '    LTX_SERVER_URL    REG_EXPAND_SZ    https://team.example.org\r\n'), 'https://team.example.org');
+    assert.equal(resolveWith(t, undefined, '    LTX_SERVER_URL    REG_SZ    \r\n'), 'http://127.0.0.1:3443');   // setx ""
+    assert.throws(() => resolveWith(t, undefined, '    LTX_SERVER_URL    REG_SZ    team.example.org\r\n'), /not a valid server address/);
+});
+
 test('builds the https link and parses it back', () => {
     const url = buildShareLink('https://collab.example.org:3443', TOKEN);
     assert.equal(url, 'https://collab.example.org:3443/join/' + TOKEN);
