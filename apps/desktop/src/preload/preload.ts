@@ -50,6 +50,15 @@ const sync: SyncApi = {
     invitation: (id, invitationId, update) => ipcRenderer.invoke('sync:invitation', {id, invitationId, update}),
     member: (id, username, role) => ipcRenderer.invoke('sync:member', {id, username, role}),
     respond: (remoteId, invitationId, accept) => ipcRenderer.invoke('sync:respond', {remoteId, invitationId, accept}),
+    createLink: (id, role) => ipcRenderer.invoke('sync:createLink', {id, role}),
+    revokeLink: (id, linkId) => ipcRenderer.invoke('sync:revokeLink', {id, linkId}),
+    joinLink: link => ipcRenderer.invoke('sync:joinLink', link),
+    takeLink: () => ipcRenderer.invoke('share:take'),
+    onLink: callback => {
+        const listener = () => callback();
+        ipcRenderer.on('share:pending', listener);
+        return () => ipcRenderer.removeListener('share:pending', listener);
+    },
     onEvent: callback => {
         const listener = (_: unknown, event: SyncEvent) => callback(event);
         ipcRenderer.on('sync:event', listener);

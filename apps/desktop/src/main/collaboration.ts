@@ -9,6 +9,8 @@ import { changes } from './merge';
 import { inOrder } from './metadataFiles';
 import { SyncEngine } from './syncEngine';
 import { SyncEventsClient } from './syncEventsClient';
+import { buildShareLink, parseShareLink, sameServer } from './shareLinks';
+import { LOCAL_ONLY_BLOCKED } from './integration';
 
 function segment(value: string): string {
     if (typeof value !== 'string' || !value || value === '.' || value === '..') throw new Error('Invalid identifier.');
@@ -152,8 +154,28 @@ export function registerCollaboration(auth: ReturnType<typeof registerIntegratio
     };
     auth.handle('sync:sharing', async (_, id) => {
         const route = ownerRoute(id);
-        const [people, invites] = await Promise.all([auth.request(route + '/members'), auth.request(route + '/invitations')]);
-        return { members: people.members, invitations: invites.invitations.filter((i: {status:string}) => i.status === 'PENDING') };
+        const [people, invites, links] = await Promise.all([auth.request(route + '/members'), auth.request(route + '/invitations'),
+            auth.request(route + '/links')]);
+        return { members: people.members, invitations: invites.invitations.filter((i: {status:string}) => i.status === 'PENDING'),
+            links: links.links };
+    });
+    // Share links (SCRUM-55/56). The full link exists only in this answer: the server stores a hash.
+    auth.handle('sync:createLink', async (_, {id, role}) => {
+        const result = await auth.request(ownerRoute(id) + '/links', 'POST', {role});
+        return { link: result.link, url: buildShareLink(auth.serverBaseUrl, result.token) };
+    });
+    auth.handle('sync:revokeLink', (_, {id, linkId}) =>
+        auth.request(ownerRoute(id) + '/links/' + segment(linkId), 'DELETE'));
+    auth.handle('sync:joinLink', async (_, raw) => {
+        const link = parseShareLink(raw);
+        if (!link) throw new Error('This is not a valid share link.');
+        if (auth.localOnly()) throw new Error(LOCAL_ONLY_BLOCKED);
+        if (!sameServer(link.origin, auth.serverBaseUrl)) {
+            throw new Error('This link is for the server ' + link.origin + ', but this app uses ' + new URL(auth.serverBaseUrl).origin
+                + '. Set LTX_SERVER_URL to the server your team uses, then restart the app and open the link again.');
+        }
+        if (!auth.signedIn()) throw new Error('Sign in to open this share link.');
+        return auth.request('/links/accept', 'POST', { token: link.token });
     });
     auth.handle('sync:invite', (_, {id, username, role}) => auth.request(ownerRoute(id) + '/invite', 'POST', {username, role}));
     auth.handle('sync:invitation', (_, {id, invitationId, update}) =>

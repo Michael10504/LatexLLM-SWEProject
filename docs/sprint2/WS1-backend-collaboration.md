@@ -117,6 +117,29 @@ the revision check.
 | `PUT /projects/:id/members/:userId` | Owner | `{role}`; 403 if the target is the Owner |
 | `DELETE /projects/:id/members/:userId` | Owner | `{removed, disconnectedSockets}` |
 
+**Sharing links (SRS FR-09.1, FR-09.2; SCRUM-55/56)**
+
+The link is `https://<server>/join/<token>`, where the token is 32 random bytes
+(256 bits, base64url). The server stores only its SHA-256 hash, so a link is
+shown once, when created. Opening a link needs a signed-in account; it adds the
+project with the link's role and never changes an existing membership.
+Revoking stops new joins; people who already joined stay members.
+
+| Method & path | Who | Notes |
+|---|---|---|
+| `POST /projects/:id/links` | Owner | `{role: EDITOR \| VIEWER}` → 201 `{link, token}`. The token is returned only here. |
+| `GET /projects/:id/links` | Owner | active links `[{id, role, createdBy, createdAt, useCount}]`, never tokens |
+| `DELETE /projects/:id/links/:linkId` | Owner | revoke; repeating it is not an error |
+| `POST /links/accept` | any signed-in user | `{token}` → `{projectId, projectName, role, joined}`. 401 without a session (the client shows login); 404 `LINK_INVALID` for unknown, malformed or revoked tokens alike. |
+| `GET /join/:token` | anyone | static page that opens `latexllm://join?server=<origin>&token=<token>` in the desktop app. It neither checks nor echoes the token. |
+
+The desktop registers the `latexllm://` protocol at startup (skipped when
+`LTX_HEADLESS=1` or `LTX_NO_PROTOCOL=1`) and runs as a single instance per data
+folder, so a click while the app is open reaches the open window. A link is
+held until the user signs in, and is refused if it names a different server
+from the one the app uses, or while Local Only is on (FR-06.3). The projects
+screen also has a **Join with share link** box for pasting a link.
+
 ## 4. Event socket `/events/<projectId>` (notification only)
 
 The socket shares the HTTPS port. The token goes in `Authorization: Bearer`

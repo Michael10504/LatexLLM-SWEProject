@@ -7,6 +7,7 @@ import { registerWs3 } from './ws3';
 import { registerIntegration } from './integration';
 import { randomUUID } from 'node:crypto';
 import { registerCollaboration } from './collaboration';
+import { SHARE_PROTOCOL, findLinkArgument } from './shareLinks';
 
 let fileStore: FileStore;
 let projectRepo: ProjectRepository;
@@ -16,6 +17,36 @@ app.setName('latex-llm-editor');
 delete process.env.CLOUD_SUMMARY_API_KEY;
 delete process.env.CREDENTIAL_MASTER_SECRET;
 if (process.env.LTX_USER_DATA) app.setPath('userData', path.resolve(process.env.LTX_USER_DATA));
+
+// Share links (SCRUM-55/56). One app instance per data folder: a link clicked
+// while the app is open is handed to the running window, which comes to the front.
+// A link that starts the app arrives in process.argv.
+let pendingLink: string | null = findLinkArgument(process.argv);
+const primaryInstance = app.requestSingleInstanceLock();
+if (!primaryInstance) {
+    app.quit();
+} else {
+    app.on('second-instance', (_event, argv) => receiveLink(findLinkArgument(argv)));
+    app.on('open-url', (event, url) => { event.preventDefault(); receiveLink(url); });   // macOS
+}
+function receiveLink(link: string | null) {
+    if (window && !window.isDestroyed()) {
+        if (window.isMinimized()) window.restore();
+        window.focus();
+    }
+    if (!link) return;
+    pendingLink = link;
+    window?.webContents.send('share:pending');
+}
+function registerShareProtocol() {
+    // Test and headless runs must not rewrite the user's link handler.
+    if (process.env.LTX_HEADLESS === '1' || process.env.LTX_NO_PROTOCOL === '1') return;
+    // An unpackaged app is started as `electron <app folder>`, so Windows must pass the folder too.
+    const ok = process.defaultApp
+        ? app.setAsDefaultProtocolClient(SHARE_PROTOCOL, process.execPath, [app.getAppPath()])
+        : app.setAsDefaultProtocolClient(SHARE_PROTOCOL);
+    if (!ok) console.warn('Could not register the latexllm:// link handler.');
+}
 
 function createWindow() {
     const mainWindow = new BrowserWindow({
@@ -38,6 +69,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+    if (!primaryInstance) return;   // quitting: the running instance received the link
     // Every network operation belongs to the guarded main-process gateway.
     // PDF workers and UI assets are local files, so renderers need no HTTP exit.
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
@@ -48,6 +80,9 @@ app.whenReady().then(() => {
     const integration = registerIntegration(ipcMain, { userData: userDataPath,
         root: path.resolve(__dirname, '../../../..'), projects: projectRepo, window: () => window });
     const stopEvents = registerCollaboration(integration, projectRepo, fileStore, event => window?.webContents.send('sync:event', event));
+    registerShareProtocol();
+    // The renderer collects a pending link once it is signed in (FR-09.2: no access without login).
+    integration.handle('share:take', () => { const link = pendingLink; pendingLink = null; return link; });
     app.on('before-quit', () => { stopEvents(); void integration.stop(); });
     app.on('browser-window-created', (_, created) => created.once('closed', stopEvents));
 

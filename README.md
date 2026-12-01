@@ -189,6 +189,25 @@ server deployments require trusted TLS certificates; HTTP fallback is allowed
 only on loopback for development. Configure `LTX_SERVER_URL` for the desktop if
 using a different server URL. External HTTP URLs and redirects are refused.
 
+### Sharing a project with a link
+
+Sharing works between everyone whose app uses the **same server**. Run one
+server that all collaborators can reach (with a trusted HTTPS certificate) and
+set `LTX_SERVER_URL` to it on every machine; a link is refused by an app that
+uses a different server.
+
+1. Upload the project, open it and choose **Share**.
+2. Under **Create share link**, pick **EDITOR** or **VIEWER** and click
+   **Create link**. Copy the link now: it is shown only once.
+3. Send it. The recipient clicks it (or pastes it into **Join with share
+   link** on the projects screen), signs in if needed, and the project appears
+   in their list with that role. They choose **Download**, then Pull and Push.
+
+The app registers itself for `latexllm://` links the first time it starts on a
+machine. **Revoke** in the Share dialog stops a link from adding anyone else;
+remove people who already joined under **Members**. Share links are unavailable
+while Local Only is on.
+
 ### Explicit demo mode (no model/GPU/Docker/provider required)
 
 ```powershell

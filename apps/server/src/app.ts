@@ -7,6 +7,7 @@ import { authController } from './controllers/AuthController';
 import { repositoryController } from './controllers/RepositoryController';
 import { summarizationController } from './controllers/SummarizationController';
 import { collaborationController } from './controllers/CollaborationController';
+import { JOIN_PAGE } from './services/ShareLinkService';
 import { requireAuth, AuthenticatedRequest } from './middleware/authMiddleware';
 
 import { publicSettings, saveSettings, deleteSettings } from './repositories/AccountCloudSettings';
@@ -92,6 +93,23 @@ app.get('/invitations', requireAuth, c.listMyInvitations);
 app.get('/projects/:id/members', requireAuth, c.listMembers);
 app.put('/projects/:id/members/:userId', requireAuth, c.changeRole);
 app.delete('/projects/:id/members/:userId', requireAuth, c.removeMember);
+
+// Sharing links (FR-09.1, FR-09.2). Accepting needs a signed-in account: without
+// one, requireAuth answers 401 and the desktop shows its login screen.
+app.post('/projects/:id/links', requireAuth, c.createLink);
+app.get('/projects/:id/links', requireAuth, c.listLinks);
+app.delete('/projects/:id/links/:linkId', requireAuth, c.revokeLink);
+app.post('/links/accept', requireAuth, c.acceptLink);
+// Browser landing page for a share link: hands the link to the desktop app.
+app.get('/join/:token', (_req, res) => {
+  res.set({
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    'Referrer-Policy': 'no-referrer',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store'
+  }).send(JOIN_PAGE);
+});
 
 // 3. Stateless Cloud PDF Summarization Relay (IF-07: FR-05.1, FR-05.4, FR-05.6, FR-05.8)
 app.post(

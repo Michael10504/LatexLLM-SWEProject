@@ -114,7 +114,47 @@ function enterApp(user: AuthUser): void {
     renderProjectList();
     userStatus.innerText = `User: ${user.username}`;
     logoutBtn.style.display = 'inline-block';
+    void openPendingLink();
 }
+
+// ---- Share links (SCRUM-55/56, FR-09.2) ------------------------------------
+// A clicked link waits in the main process until someone is signed in.
+const ipcMessage = (error: unknown) => String(error instanceof Error ? error.message : error)
+    .replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+function showShareResult(message: string) {
+    if (activeProjectId) window.alert(message);
+    else projectError.textContent = message;
+}
+async function joinShareLink(link: string) {
+    showShareResult('Opening share link…');
+    try {
+        const result = await window.sync.joinLink(link);
+        showShareResult(result.joined
+            ? `Joined "${result.projectName}" as ${result.role}. Choose Download below to get a local copy.`
+            : `You already have access to "${result.projectName}" as ${result.role}.`);
+        if (!activeProjectId) await renderProjectList();
+    } catch (error) {
+        showShareResult(ipcMessage(error));
+    }
+}
+async function openPendingLink() {
+    if (!currentUser) return;
+    const link = await window.sync.takeLink().catch(() => null);
+    if (link) await joinShareLink(link);
+}
+window.sync.onLink(() => {
+    if (currentUser) void openPendingLink();
+    else authError.textContent = 'Sign in to open the share link.';
+});
+const joinLinkInput = document.getElementById('join-link-input') as HTMLInputElement;
+const joinLinkBtn = document.getElementById('join-link-btn') as HTMLButtonElement;
+joinLinkBtn.addEventListener('click', async () => {
+    const link = joinLinkInput.value.trim();
+    if (!link) { projectError.textContent = 'Paste a share link first.'; return; }
+    joinLinkBtn.disabled = true;
+    try { await joinShareLink(link); joinLinkInput.value = ''; }
+    finally { joinLinkBtn.disabled = false; }
+});
 
 authToggleBtn?.addEventListener('click', () => {
     isRegisterMode = !isRegisterMode;

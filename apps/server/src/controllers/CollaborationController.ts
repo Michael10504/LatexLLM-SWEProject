@@ -10,6 +10,7 @@ import { sendError } from '../services/ServiceError';
 import { syncService } from '../sync/SyncService';
 import { versionService } from '../services/VersionService';
 import { membershipService } from '../services/MembershipService';
+import { shareLinkService } from '../services/ShareLinkService';
 
 type Handler = (req: AuthenticatedRequest) => Promise<{ status?: number; body: unknown }>;
 
@@ -72,5 +73,15 @@ export const collaborationController = {
   changeRole: handle('Could not change the role.', async (req) =>
     ({ body: await membershipService.changeRole(param(req, 'id'), user(req), param(req, 'userId'), req.body?.role) })),
   removeMember: handle('Could not remove the collaborator.', async (req) =>
-    ({ body: await membershipService.remove(param(req, 'id'), user(req), param(req, 'userId')) }))
+    ({ body: await membershipService.remove(param(req, 'id'), user(req), param(req, 'userId')) })),
+
+  // ---- sharing links (FR-09.1, FR-09.2)
+  createLink: handle('Could not create the share link.', async (req) =>
+    ({ status: 201, body: await shareLinkService.create(param(req, 'id'), user(req), req.body?.role) })),
+  listLinks: handle('Could not list share links.', async (req) =>
+    ({ body: { links: await shareLinkService.list(param(req, 'id'), user(req)) } })),
+  revokeLink: handle('Could not revoke the share link.', async (req) =>
+    ({ body: await shareLinkService.revoke(param(req, 'id'), user(req), param(req, 'linkId')) })),
+  acceptLink: handle('Could not open the share link.', async (req) =>
+    ({ body: await shareLinkService.accept(user(req), req.body?.token) }))
 };

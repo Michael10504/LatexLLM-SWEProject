@@ -76,13 +76,45 @@ export function showSharing(id: string) {
             }, feedback));
             list.append(item);
         }
+        list.append(element('h3', 'Active share links'));
+        if (!result.links.length) list.append(element('p', 'No active links.'));
+        for (const link of result.links) {
+            const item = row(link.role + ' link · created ' + new Date(link.createdAt).toLocaleString() + ' · used ' + link.useCount + '×');
+            item.append(action('Revoke', async () => {
+                if (!confirm('Revoke this ' + link.role + ' link? People who already joined stay members.')) return;
+                await window.sync.revokeLink(id, link.id); await refresh();
+            }, feedback));
+            list.append(item);
+        }
     };
+    // Share links (SCRUM-55/56): anyone signed in who opens the link joins with its role.
+    const linkForm = row('Create share link');
+    const linkRole = roleSelect('VIEWER');
+    const created = element('div');
+    linkForm.append(linkRole, action('Create link', async () => {
+        const result = await window.sync.createLink(id, linkRole.value as Role);
+        const field = element('input');
+        field.readOnly = true;
+        field.value = result.url;
+        field.className = 'share-link-url';
+        field.setAttribute('aria-label', 'Share link');
+        const copy = action('Copy', async () => {
+            field.select();
+            try { await navigator.clipboard.writeText(result.url); }
+            catch { document.execCommand('copy'); }
+            feedback.textContent = 'Link copied.';
+        }, feedback);
+        created.replaceChildren(element('p', 'Send this ' + result.link.role + ' link to your collaborators. Copy it now: '
+            + 'for security it is shown only once. Anyone with the link who signs in gets ' + result.link.role + ' access.'), field, copy);
+        field.select();
+        await refresh();
+    }, feedback));
     const form = row('Invite collaborator');
     form.append(username, role, action('Invite', async () => {
         await window.sync.invite(id, username.value.trim(), role.value as Role);
         username.value = ''; await refresh();
     }, feedback));
-    d.append(form, feedback, list);
+    d.append(linkForm, created, form, feedback, list);
     void refresh().catch(error => { feedback.textContent = String(error); });
 }
 

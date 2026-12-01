@@ -25,6 +25,8 @@ import type { ProjectRepository } from './ProjectRepository';
 
 const LOCAL_TASKS = ['notes', 'outline', 'clarity', 'tone', 'grammar', 'table', 'caption', 'latex'] as const;
 
+export const LOCAL_ONLY_BLOCKED = 'This function is unavailable in Local Only mode. Turn Local Only off to use it.';
+
 export function registerIntegration(ipc: IpcMain, options: {
 
     userData: string; root: string; projects: ProjectRepository; window: () => BrowserWindow | undefined;
@@ -404,7 +406,9 @@ export function registerIntegration(ipc: IpcMain, options: {
         options.window()?.webContents.send('sync:event', { projectId: '', type: 'FORCE_DISCONNECT', reason: 'SESSION_INVALIDATED' });
     };
     const request = async (route: string, method = 'GET', body?: unknown) => {
-        if (!online()) throw new Error('Offline / Local-Only. Sign in online to synchronize.');
+        // FR-06.3: synchronization and sharing say plainly that Local Only blocks them.
+        if (cloud.settings.isLocalOnly()) throw new Error(LOCAL_ONLY_BLOCKED);
+        if (!online()) throw new Error('Offline. Sign in online to synchronize.');
         const revision = identityRevision;
         const result = await authRequest(route, body, identity!.token, method);
         if (revision !== identityRevision || !online()) throw new Error('Session or privacy setting changed.');
@@ -423,7 +427,8 @@ export function registerIntegration(ipc: IpcMain, options: {
         else throw new Error('Secure transport required for collaboration.');
         return new WebSocket(url, { headers: { Authorization: 'Bearer ' + identity!.token }, handshakeTimeout: 15000 });
     };
-    return { requireUser, project, online, request, socket, invalidate, handle,
+    return { requireUser, project, online, request, socket, invalidate, handle, serverBaseUrl,
+        localOnly: () => cloud.settings.isLocalOnly(), signedIn: () => !!identity?.token,
         onIdentityChange: (callback: () => void) => { identityChanged = callback; },
         onPrivacyChange: (callback: () => void) => cloud.settings.onChange(callback),
         stop: () => python.stop() };

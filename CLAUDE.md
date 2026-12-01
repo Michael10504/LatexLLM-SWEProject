@@ -57,5 +57,5 @@ Data/trust flow to remember: renderer → preload → Electron main (role + owne
 ## Repo conventions
 
 - `reference/` (original WS-5 shell, duplicate cloud server) and `docs/requirements/` are provenance copies — not build targets; don't edit them or wire them into builds.
-- Server side of version history, invitations and repository sync exists (Sprint 2, `apps/server`); the desktop client does not use it yet. Sharing links (FR-09.1 token links) are not implemented; invitations are by username.
+- Version history, invitations, sharing links and repository sync exist on the server (`apps/server`) and are used by the desktop (`main/collaboration.ts`, `renderer/collaborationUI.ts`). Sharing links (FR-09.1/09.2) are `https://<server>/join/<token>`; the server stores only the token's hash, and the desktop handles `latexllm://` links as a single-instance app. Sharing across devices needs every desktop pointed at one reachable server (`LTX_SERVER_URL`).
 - Tests/databases use isolated files under `.cache/`; never point tests at the normal dev database. `.venv/`, `.cache/`, `dist/`, `.env`, `*.credentials.key`, models, and certs are git-ignored.
