@@ -32,7 +32,7 @@ export interface CloudSummarizerAdapterOptions {
   providerId?: string;
   /** Display name for the consent dialog. */
   providerName?: string;
-  /** FR-05.6 time limit; defaults to 5 minutes. */
+  /** FR-05.6 time limit; defaults to 60 seconds. */
   timeoutMs?: number;
 }
 
@@ -45,7 +45,7 @@ export interface CloudSummarizerAdapterOptions {
  * the API key (NFR-08). All traffic goes through NetworkGateway (FR-05.4).
  */
 export class CloudSummarizerAdapter implements SummarizerAdapter {
-  public static readonly TIMEOUT_MS = 5 * 60 * 1000;
+  public static readonly TIMEOUT_MS = 60 * 1000;
   public readonly providerName: string;
   private readonly providerId: string;
   private readonly timeoutMs: number;
@@ -98,7 +98,7 @@ export class CloudSummarizerAdapter implements SummarizerAdapter {
     }
 
     if (response.status === 504) {
-      throw new SummaryFailure('timeout', 'The summarization service did not answer within 5 minutes.', true);
+      throw new SummaryFailure('timeout', 'The summarization service did not answer within 60 seconds.', true);
     }
     if (!response.ok) {
       // 400 is a validation refusal from the server: retrying the same file will not help.
@@ -122,7 +122,7 @@ function toFailure(error: unknown): SummaryFailure {
     return new SummaryFailure('blocked', error.message, false);
   }
   if (error instanceof GatewayTimeoutError) {
-    return new SummaryFailure('timeout', 'The summarization service did not answer within 5 minutes.', true);
+    return new SummaryFailure('timeout', 'The summarization service did not answer within 60 seconds.', true);
   }
   return new SummaryFailure('unreachable', 'The summarization service is unreachable.', true);
 }

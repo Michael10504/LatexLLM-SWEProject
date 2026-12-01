@@ -158,7 +158,7 @@ PDFs are held in memory; the relay does not write them to disk.
 
 For Gemini, open **Paper summary → Account API settings**, select **Google Gemini**,
 enter your API key and an available model ID, and click **Save to my account**.
-The default is `gemini-3.8-flash`; you can change it to a model enabled for your key.
+The default is `gemini-3.5-flash-lite`; you can change it to a model enabled for your key.
 Use **Load my settings** to retrieve the configuration without exposing the key,
 leave the key blank to keep it on update, or **Remove saved API settings** to delete it.
 Settings belong to the signed-in account and persist on this server across restarts.
@@ -247,6 +247,6 @@ between tasks to reuse the model; cancelling terminates the worker and forces
 reload on the next task. Missing Gemini settings open the account settings form
 before selecting a PDF.
 
-Cloud summarization allows up to five minutes (300 seconds) per attempt on both
+Cloud summarization allows up to 60 seconds per attempt on both
 the desktop gateway and server provider request. Local Only still aborts active
 cloud operations. This does not change the separate 60-second LaTeX compile limit.

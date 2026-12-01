@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-LaTeXLLM: an Electron LaTeX editor (CodeMirror + PDF.js) integrating six originally separate workstreams into one npm-workspace monorepo plus a Python service. Requirements/design specs live in `docs/requirements/` and `apps/server/documentation/` (preserved unmodified); `docs/INTEGRATION.md` records where the integrated app deliberately deviates from the SRS (e.g. only local AI Tasks 1–5 are enabled in production, cloud summary timeout is 300 s instead of 60 s). Check it before "fixing" a spec mismatch. See `README.md` for full setup/usage and `docs/VERIFICATION.md` for what has actually been verified.
+LaTeXLLM: an Electron LaTeX editor (CodeMirror + PDF.js) integrating six originally separate workstreams into one npm-workspace monorepo plus a Python service. Requirements/design specs live in `docs/requirements/` and `apps/server/documentation/` (preserved unmodified); `docs/INTEGRATION.md` records where the integrated app deliberately deviates from the SRS (e.g. only local AI Tasks 1–5 are enabled in production, cloud summary timeout was 300 s in Sprint 2 and is back to the SRS 60 s since Sprint 3). Check it before "fixing" a spec mismatch. See `README.md` for full setup/usage and `docs/VERIFICATION.md` for what has actually been verified.
 
 ## Commands
 
