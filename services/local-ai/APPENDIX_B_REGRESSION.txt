@@ -1,0 +1,46 @@
+.................Loading local model; preparing CPU/GPU execution...
+VRAM plan: 8/0 GPU layers; free VRAM 0/0 MiB; estimated 0 MiB / available budget 0 MiB. CPU fallback.
+GPU load failed; retrying entirely on CPU.
+Loaded Qwen3-4B-Q4_K_M.gguf: 0 GPU layers requested; remaining layers on CPU.
+......Loading local model; preparing CPU/GPU execution...
+VRAM plan: 8/0 GPU layers; free VRAM 0/0 MiB; estimated 0 MiB / available budget 0 MiB. CPU fallback.
+GPU memory changed or exceeded budget during loading; using CPU.
+Loaded Qwen3-4B-Q4_K_M.gguf: 0 GPU layers requested; remaining layers on CPU.
+.----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 64749)
+.Traceback (most recent call last):
+  File "C:\Users\ASUS\miniconda3\Lib\socketserver.py", line 691, in process_request_thread
+    self.finish_request(request, client_address)
+  File "C:\Users\ASUS\miniconda3\Lib\socketserver.py", line 361, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "C:\Users\ASUS\miniconda3\Lib\socketserver.py", line 755, in __init__
+    self.handle()
+  File "C:\Users\ASUS\miniconda3\Lib\http\server.py", line 440, in handle
+    self.handle_one_request()
+  File "C:\Users\ASUS\miniconda3\Lib\http\server.py", line 428, in handle_one_request
+    method()
+  File "D:\Fall 2026\software engineering\proj\LatexLLM-SWEProject\local ai\test_requirements.py", line 272, in do_POST
+    self.wfile.write(b'data: [DONE]\n\n')
+  File "C:\Users\ASUS\miniconda3\Lib\socketserver.py", line 834, in write
+    self._sock.sendall(b)
+ConnectionResetError: [WinError 10054] An existing connection was forcibly closed by the remote host
+----------------------------------------
+....................
+----------------------------------------------------------------------
+Ran 45 tests in 0.754s
+
+OK
+test_caption_consumes_selected_figure_and_escapes_text (__main__.Acceptance.test_caption_consumes_selected_figure_and_escapes_text) ... ok
+test_context_and_gpu_admission_policy (__main__.Acceptance.test_context_and_gpu_admission_policy) ... ok
+test_csv_and_json_render_the_same_escaped_table (__main__.Acceptance.test_csv_and_json_render_the_same_escaped_table) ... ok
+test_empty_selection_never_loads_for_tasks_1_to_7 (__main__.Acceptance.test_empty_selection_never_loads_for_tasks_1_to_7) ... ok
+test_exact_menu_and_registry (__main__.Acceptance.test_exact_menu_and_registry) ... ok
+test_failure_reports_without_source_writes (__main__.Acceptance.test_failure_reports_without_source_writes) ... ok
+test_first_error_only_with_and_without_selection (__main__.Acceptance.test_first_error_only_with_and_without_selection) ... ok
+test_missing_and_clean_log_never_load (__main__.Acceptance.test_missing_and_clean_log_never_load) ... ok
+test_repair_fallback_receives_first_error_and_only_its_line (__main__.Acceptance.test_repair_fallback_receives_first_error_and_only_its_line) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.018s
+
+OK

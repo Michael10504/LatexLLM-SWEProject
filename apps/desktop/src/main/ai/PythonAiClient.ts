@@ -53,7 +53,7 @@ export class PythonAiClient {
         if (active) { active.cleanup(); active.reject(error); }
     }
 
-    async run(request: { id: string; task: LocalTask; text: string; role: Role }, signal: AbortSignal, emit: (event: AiEvent) => void): Promise<AiResult> {
+    async run(request: { id: string; task: LocalTask; text: string; source?: string; compileLog?: string; role: Role }, signal: AbortSignal, emit: (event: AiEvent) => void): Promise<AiResult> {
         if (this.stopping) await this.stopping;
         if (this.active) throw new Error('Another local AI task is running.');
         if (signal.aborted) throw new Error('Cancelled.');

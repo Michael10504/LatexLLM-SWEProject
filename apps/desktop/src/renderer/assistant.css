@@ -27,3 +27,8 @@
 
 #cloud-settings input { width: 100%; padding: 8px; margin: 6px 0; }
 #cloud-settings summary { cursor: pointer; margin: 12px 0; }
+
+#ai-tasks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+#ai-review pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#ai-review del, #version-compare-modal del { background: #703c45; color: white; }
+#ai-review ins, #version-compare-modal ins { background: #265743; color: white; }

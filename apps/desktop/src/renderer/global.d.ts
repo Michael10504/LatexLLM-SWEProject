@@ -26,7 +26,7 @@ declare global {
     interface Window {
         sync: import('../shared/sync').SyncApi;
         integration: IntegrationApi;
-        editorSelection?: () => { projectId: string | null; file: string; role: string; text: string; document: string };
+        editorSelection?: () => { projectId: string | null; file: string; role: string; from: number; revision: number; text: string; document: string };
         electronAPI: VersionApi & {
             writeRecovery(data: { projectId: string; relativePath: string; content: string }): Promise<void>;
             checkRecovery(data: { projectId: string }): Promise<RecoveredFile[]>;
@@ -64,6 +64,7 @@ declare global {
         };
         /** WS-3 compile + preview bridge (see src/preload/preload.ts). */
         ws3: Ws3Api & {
+            validateProposal(projectId: string, file: string, content: string): Promise<boolean>;
             info: () => Promise<{ stub: boolean; dev: boolean }>;
             projectOpened: (projectId: string) => void;
         };

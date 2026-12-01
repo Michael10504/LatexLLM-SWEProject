@@ -23,7 +23,7 @@ import type { ProjectRepository } from './ProjectRepository';
 
 
 
-const LOCAL_TASKS = ['notes', 'outline', 'clarity', 'tone', 'grammar'] as const;
+const LOCAL_TASKS = ['notes', 'outline', 'clarity', 'tone', 'grammar', 'table', 'caption', 'latex'] as const;
 
 export function registerIntegration(ipc: IpcMain, options: {
 
@@ -314,11 +314,12 @@ export function registerIntegration(ipc: IpcMain, options: {
 
         if (typeof request.text !== 'string' || !request.text.trim()) throw new Error('Please select text first.');
 
-        if (request.text.trim().split(/\s+/u).length > 1000) throw new Error('Please select no more than 1,000 words.');
+        if (request.task !== 'latex' && request.text.trim().split(/\s+/u).length > 1000) throw new Error('Please select no more than 1,000 words.');
 
         if (request.text.length > 65536) throw new Error('Selection exceeds the transport limit; select less text.');
 
-        return python.run({ id: request.id, task: request.task, text: request.text, role: item.role as Role }, new AbortController().signal,
+        if (request.task === 'latex' && (typeof request.source !== 'string' || request.source.length > 65536)) throw new Error('Source exceeds the repair transport limit.');
+        return python.run({ compileLog: request.task === 'latex' ? request.text : undefined, source: request.task === 'latex' ? request.source : undefined, id: request.id, task: request.task, text: request.text, role: item.role as Role }, new AbortController().signal,
 
             frame => { if (!event.sender.isDestroyed()) event.sender.send('ai:event', frame); });
 

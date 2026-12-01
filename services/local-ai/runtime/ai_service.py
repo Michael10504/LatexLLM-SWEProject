@@ -1,4 +1,4 @@
-"""Selection-only service and strict loopback OpenAI-compatible streaming adapter."""
+"""Legacy Sprint 1 adapter contract. Use local_ai.Runner for the eight-task runtime."""
 import http.client
 import json
 import threading
@@ -30,6 +30,8 @@ class ModelRegistry:
 class PromptBuilder:
     @staticmethod
     def build(task, selection):
+        if task in ("table", "caption", "latex"):
+            raise ValueError("Use the local runtime for Tasks 6–8.")
         validate(task, selection)
         return [{'role': 'system', 'content': PROMPTS[task]},
                 {'role': 'user', 'content': selection + '\n/no_think'}]
@@ -91,7 +93,7 @@ class LlamaCppAdapter:
         self.connection = connection
         try:
             connection.request('POST', '/v1/chat/completions',
-                json.dumps({'messages': messages, 'stream': True, 'max_tokens': 512,
+                json.dumps({'model': 'Qwen3-4B-Q4_K_M.gguf', 'messages': messages, 'stream': True, 'max_tokens': 512,
                             'temperature': 0, 'cache_prompt': False}),
                 {'Content-Type': 'application/json'})
             response = connection.getresponse()

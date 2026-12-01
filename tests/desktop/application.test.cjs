@@ -89,8 +89,7 @@ test('integrated desktop: auth, selected-text AI, cancellation, compile, consent
         for (let index = 0; index < 7; index++) await page.keyboard.press('ArrowRight');
         await page.keyboard.up('Shift');
         assert.equal(await page.evaluate(() => window.editorSelection().text), 'Welcome');
-        await page.locator('#ai-task').selectOption('grammar');
-        await page.locator('#ai-run').click();
+        await page.locator('#ai-task-grammar').click();
         await waitFor(page, () => document.querySelector('#ai-status').dataset.state === 'completed');
         const proposal = await page.locator('#ai-output').inputValue();
         assert.match(proposal, /Welcome/); assert.doesNotMatch(proposal, /documentclass/);
@@ -99,7 +98,7 @@ test('integrated desktop: auth, selected-text AI, cancellation, compile, consent
         console.log('Selected-text streaming passed');
 
         await page.evaluate(async () => {
-            document.querySelector('#ai-run').click();
+            document.querySelector('#ai-task-grammar').click();
             await new Promise((resolve, reject) => {
                 const timeout = setTimeout(() => { clearInterval(poll); reject(new Error('No cancellable stream appeared')); }, 10000);
                 const poll = setInterval(() => {
@@ -176,7 +175,7 @@ test('integrated desktop: auth, selected-text AI, cancellation, compile, consent
         assert.equal((await desktop.evaluate(() => globalThis.__consents)).length, 2);
 
         // The Local Only setting must not disable the local Python path.
-        await page.locator('#ai-run').click();
+        await page.locator('#ai-task-grammar').click();
         await waitFor(page, () => document.querySelector('#ai-status').dataset.state === 'completed');
         await page.screenshot({ path: path.join(artifacts, 'integrated-app.png') });
         const canRestore = fs.existsSync(path.join(userData, 'session.enc'));

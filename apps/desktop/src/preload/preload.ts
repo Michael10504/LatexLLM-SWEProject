@@ -83,6 +83,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 // WS-3 (compile + preview). A sandboxed preload cannot require @latexllm/compile-service, so the channel
 // names are copied here; they must match WS3_CHANNELS in packages/compile-service/src/ipc/compileIpc.ts.
 contextBridge.exposeInMainWorld('ws3', {
+    validateProposal: (id: string, file: string, content: string) => ipcRenderer.invoke('ws3:validateProposal', id, file, content),
     compile: (projectId: string) => ipcRenderer.invoke('ws3:compile', projectId),
     cancel: (projectId: string) => ipcRenderer.invoke('ws3:cancel', projectId),
     getLatestLog: (projectId: string) => ipcRenderer.invoke('ws3:getLatestLog', projectId),
