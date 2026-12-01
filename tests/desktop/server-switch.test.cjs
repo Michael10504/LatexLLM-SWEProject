@@ -51,15 +51,15 @@ test('a project synced with one server survives switching to another server and 
                 LTX_USER_DATA: path.join(temp, 'profile'), LTX_SERVER_URL: url } });
         const page = await desktop.firstWindow();
         page.setDefaultTimeout(15000);
+        await page.locator('#username-input').waitFor();
+        assert.equal(await page.evaluate(() => window.integration.auth.restore()), null);
         await page.locator('#username-input').fill('owner');
         await page.locator('#password-input').fill(password);
         await page.locator('#auth-submit-btn').click();
         await page.locator('#project-overlay').waitFor();
         return page;
     };
-    const close = async page => {
-        await page.locator('#logout-btn').click();   // no saved session carries over to the next server
-        await page.locator('#auth-overlay').waitFor();
+    const close = async () => {
         await desktop.close();
         desktop = undefined;
     };
@@ -80,7 +80,7 @@ test('a project synced with one server survives switching to another server and 
         await page.getByText('Upload / Sync', { exact: true }).waitFor({ state: 'detached' });
         const [uploaded] = await projects(page);
         assert.ok(uploaded.remoteProjectId);
-        await close(page);
+        await close();
 
         // 2. Use server B: the project stays listed and openable, but is not synced or re-uploaded there.
         page = await launch(b.url);
@@ -97,7 +97,7 @@ test('a project synced with one server survives switching to another server and 
         const status = await page.evaluate(id => window.sync.status(id), uploaded.id);
         assert.equal(status.otherServer, a.url);
         assert.equal(await page.evaluate(id => window.electronAPI.readFile({ projectId: id, relativePath: 'main.tex' }), uploaded.id) !== undefined, true);
-        await close(page);
+        await close();
 
         // 3. Back on server A the link is intact.
         page = await launch(a.url);
@@ -107,7 +107,7 @@ test('a project synced with one server survives switching to another server and 
         assert.equal(restored.remoteProjectId, uploaded.remoteProjectId);
         assert.equal(restored.otherServer, null);
         assert.equal((await page.evaluate(id => window.sync.status(id), uploaded.id)).remoteProjectId, uploaded.remoteProjectId);
-        await close(page);
+        await close();
     } finally {
         if (desktop) await desktop.close();
         for (const server of servers) await server.stop();

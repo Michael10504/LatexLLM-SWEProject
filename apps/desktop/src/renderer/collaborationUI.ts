@@ -104,8 +104,12 @@ export function showSharing(id: string) {
             catch { document.execCommand('copy'); }
             feedback.textContent = 'Link copied.';
         }, feedback);
-        created.replaceChildren(element('p', 'Send this ' + result.link.role + ' link to your collaborators. Copy it now: '
-            + 'for security it is shown only once. Anyone with the link who signs in gets ' + result.link.role + ' access.'), field, copy);
+        const server = new URL(result.url);
+        const local = ['localhost', '127.0.0.1', '[::1]'].includes(server.hostname);
+        const message = local
+            ? 'This link opens on this PC. For sharing across devices, create the link from the project on your shared HTTPS server.'
+            : 'Anyone who signs in at ' + server.origin + ' with this link gets ' + result.link.role + ' access.';
+        created.replaceChildren(element('p', message + ' Copy the link now. It is shown once.'), field, copy);
         field.select();
         await refresh();
     }, feedback));

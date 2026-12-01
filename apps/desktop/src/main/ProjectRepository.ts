@@ -1,9 +1,10 @@
 import Database from 'better-sqlite3';
 import { Project } from './types';
 import type { SyncState } from './syncEngine';
+import { LOCAL_SERVER_URL } from './serverUrl';
 
 /** Server every app used before the sync link recorded its server (the default local server). */
-export const LEGACY_SERVER = 'http://127.0.0.1:3443';
+export const LEGACY_SERVER = LOCAL_SERVER_URL;
 export const serverOrigin = (url: string) => new URL(url).origin;
 
 /**

@@ -2,8 +2,25 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { parseShareLink, buildShareLink, sameServer, findLinkArgument } = require('../dist/main/shareLinks');
+const { desktopServerUrl } = require('../dist/main/serverUrl');
 
 const TOKEN = Buffer.alloc(32, 9).toString('base64url');   // 43 characters, as the server issues
+
+test('a Windows launcher missing LTX_SERVER_URL uses the saved server for share links', {skip: process.platform !== 'win32'}, t => {
+    const previous = process.env.LTX_SERVER_URL;
+    const query = t.mock.method(require('node:child_process'), 'execFileSync', () =>
+        '    LTX_SERVER_URL    REG_SZ    https://team.example.org\r\n');
+    try {
+        delete process.env.LTX_SERVER_URL;
+        assert.equal(buildShareLink(desktopServerUrl(), TOKEN), 'https://team.example.org/join/' + TOKEN);
+        process.env.LTX_SERVER_URL = 'http://127.0.0.1:3443';
+        assert.equal(desktopServerUrl(), process.env.LTX_SERVER_URL);
+        assert.equal(query.mock.callCount(), 1);
+    } finally {
+        if (previous === undefined) delete process.env.LTX_SERVER_URL;
+        else process.env.LTX_SERVER_URL = previous;
+    }
+});
 
 test('builds the https link and parses it back', () => {
     const url = buildShareLink('https://collab.example.org:3443', TOKEN);

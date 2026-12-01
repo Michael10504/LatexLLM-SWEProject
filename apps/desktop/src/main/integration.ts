@@ -20,6 +20,7 @@ import { PythonAiClient } from './ai/PythonAiClient';
 import type { AiRequest, Role } from '../shared/integration';
 
 import type { ProjectRepository } from './ProjectRepository';
+import { desktopServerUrl } from './serverUrl';
 
 
 
@@ -36,6 +37,7 @@ export function registerIntegration(ipc: IpcMain, options: {
     let identity: { username: string; token: string } | undefined;
 
     const sessionFile = path.join(options.userData, 'session.enc');
+    const serverBaseUrl = desktopServerUrl();
 
     const persistIdentity = () => {
 
@@ -43,7 +45,7 @@ export function registerIntegration(ipc: IpcMain, options: {
 
         try {
 
-            syncFs.writeFileSync(sessionFile, safeStorage.encryptString(JSON.stringify({ ...identity, expires: Date.now()+8*60*60*1000 })));
+            syncFs.writeFileSync(sessionFile, safeStorage.encryptString(JSON.stringify({ ...identity, server: serverBaseUrl, expires: Date.now()+8*60*60*1000 })));
 
         } catch { /* An unavailable OS keychain disables restoration, not a valid online login. */ }
 
@@ -83,8 +85,6 @@ export function registerIntegration(ipc: IpcMain, options: {
     };
 
     const session = { hasSession: () => !!identity?.token, getSessionToken: () => identity?.token || null };
-
-    const serverBaseUrl = process.env.LTX_SERVER_URL || 'http://127.0.0.1:3443';
 
     const cloud = createWs6({
 
@@ -260,7 +260,8 @@ export function registerIntegration(ipc: IpcMain, options: {
 
             if (!safeStorage.isEncryptionAvailable() || !syncFs.existsSync(sessionFile)) return null;
 
-            const saved = JSON.parse(safeStorage.decryptString(syncFs.readFileSync(sessionFile))) as { username: string; token: string; expires: number };
+            const saved = JSON.parse(safeStorage.decryptString(syncFs.readFileSync(sessionFile))) as { username: string; token: string; expires: number; server?: string };
+            if (saved.server !== serverBaseUrl) return null;
 
             if (typeof saved.username !== 'string' || typeof saved.token !== 'string' || saved.expires <= Date.now()) return null;
 
