@@ -16,6 +16,9 @@ import { snapshotProject } from '../../src/sandbox/snapshot';
  */
 const hasTex = spawnSync('latexmk', ['-v']).status === 0 && spawnSync('pdflatex', ['--version']).status === 0;
 const d = hasTex ? describe : describe.skip;
+// Each test runs up to three real latexmk builds (about 2 s each with MiKTeX), well over
+// Jest's 5 s default. A timeout mid-build also left latexmk holding the temp folder (EPERM).
+jest.setTimeout(60_000);
 
 const GOOD = '\\documentclass{article}\n\\begin{document}\nHello\n\\end{document}\n';
 const BAD = '\\documentclass{article}\n\\begin{document}\nline three\nline four\n\\badcommand\nline six\n\\end{document}\n';

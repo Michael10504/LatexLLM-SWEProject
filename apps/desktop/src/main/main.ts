@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import * as path from 'path';
 import { FileStore } from './FileStore';
 import { checkRecovery, clearRecovery, writeRecovery } from './recoveryService';
@@ -8,6 +8,7 @@ import { registerIntegration } from './integration';
 import { randomUUID } from 'node:crypto';
 import { registerCollaboration } from './collaboration';
 import { SHARE_PROTOCOL, findLinkArgument } from './shareLinks';
+import { desktopServerUrl } from './serverUrl';
 
 let fileStore: FileStore;
 let projectRepo: ProjectRepository;
@@ -70,6 +71,13 @@ function createWindow() {
 
 app.whenReady().then(() => {
     if (!primaryInstance) return;   // quitting: the running instance received the link
+    // A mistyped LTX_SERVER_URL would otherwise stop startup with no window and no message.
+    try { desktopServerUrl(); } catch (error) {
+        console.error(String(error));
+        if (process.env.LTX_HEADLESS !== '1') dialog.showErrorBox('Invalid server address', error instanceof Error ? error.message : String(error));
+        app.quit();
+        return;
+    }
     // Every network operation belongs to the guarded main-process gateway.
     // PDF workers and UI assets are local files, so renderers need no HTTP exit.
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },

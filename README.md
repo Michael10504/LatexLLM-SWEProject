@@ -108,16 +108,17 @@ separately; the setup script does not install system services.
 One command, after the one-time setup above:
 
 ```powershell
-python scripts/run.py --shared
+python scripts/run.py --shared https://<shared-server-address>
 ```
 
-This generates the Prisma client, applies database migrations, builds every
-workspace and opens the desktop app connected to the team's shared server
-(`https://showbiz-unearned-calzone.ngrok-free.dev`). It replaces running
-`npm run db:migrate`, `npm run build`, `setx LTX_SERVER_URL ...` and reopening
-PowerShell by hand. The address applies to that run only. Register a new account
-on the shared server: accounts on your own local server do not exist there. Use
-`python scripts/run.py --shared https://other-server` for a different server.
+This builds every workspace and opens the desktop app connected to the team's
+shared server. Ask the host for the address; it is deliberately not stored in
+this public repository. To avoid typing it each time, save it once with
+`setx LTX_SERVER_URL "https://<shared-server-address>"` and then run
+`python scripts/run.py --shared`. Register a new account on the shared server:
+accounts on your own local server do not exist there. The host of the shared
+server uses the same command for their own app while their `--server-only`
+window keeps running. See `docs/SHARED-SERVER.md`.
 
 To run everything on your own machine instead (local server plus desktop):
 

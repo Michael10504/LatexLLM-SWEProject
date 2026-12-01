@@ -57,7 +57,7 @@ export function installReview(container: HTMLElement) {
         const sourceHash = hash(snapshot.document);
         // Replace the whole selection as one change (table task), otherwise diff word by word.
         const edits = replaceSelection
-            ? [{from: snapshot.from, to: snapshot.from + snapshot.text.length, insert: output, removed: snapshot.text}]
+            ? (output === snapshot.text ? [] : [{from: snapshot.from, to: snapshot.from + snapshot.text.length, insert: output, removed: snapshot.text}])
             : hunks(snapshot.text, output, snapshot.from);
         if (!edits.length) { container.textContent = 'No changes proposed.'; return; }
         const choices = edits.map(edit => {

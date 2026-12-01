@@ -41,3 +41,7 @@ apps/server/certs/
 
 # Server credential encryption key (never commit)
 *.credentials.key
+
+# Python bytecode caches (machine-specific)
+__pycache__/
+*.py[cod]
